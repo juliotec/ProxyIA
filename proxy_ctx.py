@@ -612,17 +612,23 @@ def check_loop(sig_raw: str, prev_err: bool = False) -> str:
     norm = re.sub(r"\d+", "#", sig_raw)
     norm = re.sub(r'\becho\s+(?:"[^"]*"|\x27[^\x27]*\x27|\S+)', 'echo "', norm, flags=re.I)
     digest = hashlib.sha1(norm.encode("utf-8", errors="ignore")).hexdigest()
+    exact_digest = hashlib.sha1(sig_raw.encode("utf-8", errors="ignore")).hexdigest()
     with STATE_LOCK:
         recent = STATE.setdefault("recent_sigs", [])
+        recent_exact = STATE.setdefault("recent_exact_sigs", [])
         is_repeat = digest in recent
+        is_exact = exact_digest in recent_exact
         recent.append(digest)
-        if len(recent) > 4:
+        recent_exact.append(exact_digest)
+        if len(recent) > 6:
             del recent[0]
+        if len(recent_exact) > 4:
+            del recent_exact[0]
         if is_repeat and not prev_err:
-            if STATE["repeat_count"] < 1:
-                STATE["repeat_count"] += 1
-                return ""
             STATE["repeat_count"] += 1
+            threshold = 2 if is_exact else 5
+            if STATE["repeat_count"] < threshold:
+                return ""
             escalated = ""
             if STATE.get("fast_mode", False):
                 STATE["fast_mode"] = False
