@@ -47,5 +47,5 @@
 
 ## Links
 - Rebase previo y fix check: .github\instructions\git-workflow.instructions.md (sections 5/5b).
-- DLLs de medicion y L-Measure: C:\Julio\Agente\UPSTREAM.md (Setup, Measurements).
+- DLLs y logs de medicion local: C:\Julio\Agente\UPSTREAM.md (Setup, Measurements).
 - Anuncio PR: en el chat, .github\instructions\team-chat.instructions.md (item "PR:").
