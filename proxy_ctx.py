@@ -58,9 +58,11 @@ STATE = {
     "step_num": 0,
     "recent_sigs": [],
     "repeat_count": 0,
-    "ide_compacted": False,
     "consec_reads": 0,
     "fast_mode": False,
+    "prev_est_tok": 0,
+    "prev_msg_cnt": 0,
+    "recent_reads": [],
 }
 
 
@@ -83,6 +85,7 @@ def colorize_line(line: str) -> str:
     s = re.sub(r"(\[ORDEN #\d+(?: \| [^\]]+)?\])", f"{C_BOLD}{C_BLUE}\\1{C_RST}", s, count=1)
     s = s.replace("[PROXY]", f"{C_BOLD}{C_CYAN}[PROXY]{C_RST}").replace("[PROXY-TOOLS]", f"{C_BOLD}{C_CYAN}[PROXY-TOOLS]{C_RST}")
     s = s.replace("[PROXY-PRUNE]", f"{C_BOLD}{C_YELLOW}[PROXY-PRUNE]{C_RST}")
+    s = s.replace("[PROXY-RESCUE]", f"{C_BOLD}{C_GREEN}[PROXY-RESCUE]{C_RST}")
     s = s.replace("[SYS-CHECK:", f"{C_DIM}[SYS-CHECK:")
     if "[SYS-CHECK:" in line:
         s += C_RST
@@ -217,13 +220,6 @@ def trim_msg_content(msg: dict, max_chars: int = 12000) -> bool:
     return False
 
 
-def is_ide_compaction_prompt(msg: dict) -> bool:
-    if msg.get("role") != "user":
-        return False
-    txt = extract_text(msg.get("content")).lstrip()
-    return txt.startswith(("Please create a detailed summary of the conversation", "Provide a detailed prompt for continuing", "Summarize the conversation", "You MUST summarize the conversation above"))
-
-
 def is_real_user_msg(msg: dict) -> bool:
     if msg.get("role") != "user":
         return False
@@ -231,8 +227,6 @@ def is_real_user_msg(msg: dict) -> bool:
     if not txt:
         return False
     if txt.startswith("<system_reminder>") or txt.startswith("<environment_info>"):
-        return False
-    if is_ide_compaction_prompt(msg):
         return False
     return True
 
@@ -391,40 +385,27 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
         if STATE.pop("force_break_loop", False):
             runtime_hints.append("[AVISO CRITICO DEL PROXY: Acabas de repetir una llamada o ciclo de lectura/herramienta (incluso cambiando numeros de archivo o rangos). PROHIBIDO repetirlo: usa la informacion que ya tienes en pantalla y responde o avanza al siguiente paso ahora. NO escribas bloques <tool_call>, <function=...> ni XML de funciones: las herramientas estan deshabilitadas en este turno. Responde con texto plano unicamente, sin llamadas a funciones.]")
             block_tools = True
-        if is_ide_compaction_prompt(last_msg):
-            STATE["ide_compacted"] = True
-            STATE["consec_reads"] = 0; STATE["recent_reads"] = []
-            label = f"[ORDEN #{STATE['order_num']} | COMPACT-IDE]"
-            trigger_info = f'IDECompact({len(last_txt)}c)'
-        elif user_digest and user_digest != STATE.get("last_user_hash", "") and last_role != "tool":
+        cur_est = (role_chars['sys'] + role_chars['user'] + role_chars['asst'] + role_chars['tool']) // 3
+        cur_msgs = len(non_sys)
+        dropped_hist = (STATE.get("prev_est_tok", 0) - cur_est > 6000) and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= 2)
+        if dropped_hist:
+            prog_now = read_active_progress()
+            if prog_now:
+                runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: NO vuelvas a leer archivos completos ni empieces desde cero. Continua desde el primer [ ] pendiente de {PROGRESS_PATH}:]\n" + prog_now)
+                log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: SI ({len(prog_now)}c)")
+        if user_digest and user_digest != STATE.get("last_user_hash", "") and last_role != "tool":
             STATE["last_user_hash"] = user_digest
             STATE["order_num"] += 1
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []
             STATE["repeat_count"] = 0
             STATE["consec_reads"] = 0; STATE["recent_reads"] = []
-            if STATE["ide_compacted"]:
-                STATE["ide_compacted"] = False
-                prog_now = read_active_progress()
-                if prog_now:
-                    runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: NO vuelvas a leer archivos completos ni empieces desde cero. Continua desde el primer [ ] pendiente de {PROGRESS_PATH}:]\n" + prog_now)
-                    log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: SI ({len(prog_now)}c)")
-                else:
-                    runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: Visual Studio compacto el historial. NO vuelvas a leer archivos largos. Crea {PROGRESS_PATH} YA como primera accion y ejecuta los cambios via script Python en el workspace sin imprimir archivos largos.]")
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
         else:
             if STATE["order_num"] == 0:
                 STATE["order_num"] = 1
             STATE["step_num"] += 1
-            if STATE.get("ide_compacted"):
-                STATE["ide_compacted"] = False
-                prog_now = read_active_progress()
-                if prog_now:
-                    runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: NO vuelvas a leer archivos completos ni empieces desde cero. Continua desde el primer [ ] pendiente de {PROGRESS_PATH}:]\n" + prog_now)
-                    log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: SI ({len(prog_now)}c)")
-                else:
-                    runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: Visual Studio compacto el historial. NO vuelvas a leer archivos largos. Crea {PROGRESS_PATH} YA como primera accion y ejecuta los cambios via script Python en el workspace sin imprimir archivos largos.]")
             label = f"[ORDEN #{STATE['order_num']} | PASO #{STATE['step_num']}]"
             t_name = last_msg.get("name") or last_role or "step"
 
@@ -474,7 +455,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             )
             if is_read:
                 STATE["consec_reads"] += 1
-                r_norm = re.sub(r"\d+", "#", real_args)
+                r_norm = real_args
                 r_sig = hashlib.sha1(r_norm.encode("utf-8", errors="ignore")).hexdigest()
                 r_hist = STATE.setdefault("recent_reads", [])
                 is_dup_read = r_sig in r_hist
@@ -485,7 +466,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                     runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Llevas 3+ lecturas seguidas sin crear {PROGRESS_PATH}. DETEN lecturas, crea {PROGRESS_PATH} YA y edita dentro de un script Python en el workspace sin imprimir archivos largos.]")
                     block_tools = True
                 elif os.path.isfile(PROGRESS_PATH) and is_dup_read:
-                    runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Ya leiste este mismo archivo/rango en esta orden. No lo repitas; usa lo que ya tienes y ejecuta el siguiente [ ] de {PROGRESS_PATH}.]")
+                    runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Ya leiste este mismo archivo/rango en esta orden. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes para continuar con {PROGRESS_PATH}.]")
                     block_tools = True
             else:
                 STATE["consec_reads"] = 0
@@ -499,6 +480,9 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     tools_chars = get_tools_chars(tools)
     orig_schemas, saved_schema_chars = tools_filter_info
 
+    with STATE_LOCK:
+        STATE["prev_est_tok"] = (role_chars['sys'] + role_chars['user'] + role_chars['asst'] + role_chars['tool']) // 3
+        STATE["prev_msg_cnt"] = len(non_sys)
     return {
         "label": label,
         "has_copilot": has_copilot,
@@ -790,8 +774,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         meta_in = inspect_incoming(body["messages"], body.get("tools"), req_params, tools_filter_info)
                         approx_c = meta_in["all_chars"]
                         if meta_in.get("block_tools"):
-                            body["tool_choice"] = "none"
-                            body["max_tokens"] = 4608
+                            body.pop("tools", None)
+                            body.pop("tool_choice", None)
+                            body["max_tokens"] = 2048
                     body["messages"], ctx_tokens_sent, _ = prune_if_needed(
                         body["messages"], body.get("tools"), approx_c
                     )
@@ -823,12 +808,21 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         self.send_header(k, v)
                 self.end_headers()
 
+                xml_cut = False
                 while True:
                     chunk = resp.readline()
                     if not chunk:
                         break
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
+                    if is_chat and meta_in and meta_in.get("block_tools") and not xml_cut:
+                        s_chk = chunk.decode("utf-8", errors="ignore")
+                        if "<tool_call>" in s_chk or "<function=" in s_chk:
+                            xml_cut = True
+                            notice = json.dumps({"choices": [{"index": 0, "delta": {"content": "\n\n[Freno anti-loop del proxy: se detuvo una llamada repetida. Escribe continua para seguir con el siguiente paso.]"}}]})
+                            self.wfile.write(f"data: {notice}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                    if not xml_cut:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
 
                     if is_chat:
                         line = chunk.decode("utf-8", errors="ignore").strip()

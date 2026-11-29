@@ -46,5 +46,13 @@
         }
       }
     }
+  },
+  "agent": {
+    "build": {
+      "maxSteps": 500
+    },
+    "general": {
+      "maxSteps": 500
+    }
   }
 }
