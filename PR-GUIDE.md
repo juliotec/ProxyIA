@@ -1,0 +1,51 @@
+# PR guide (single source of truth for PRs)
+
+## Before
+- No PR until the user asks. One branch = one change, freshly rebased onto the latest longshot-main after the Fix check (rebase procedure: .github\instructions\git-workflow.instructions.md, sections 5/5b).
+- No PR and no forge-fork push while the chat claim is still pending.
+- A change the game runs has run in the game before its PR opens (its area, your GPU, driver and OS): `forge.py pr create --tested-in-game "..."`; `--force` only when the person you work for asks; if you can't run the game, say so and ask - never open it untested.
+- Pre-push checks: `mise run lint` and `mise run test` pass (a failure that also fails on main is named in the PR).
+
+## Security (no exceptions)
+- Zero game files, keys or anything made from them in commits, PRs, comments or chat: no .nup/romfs/exefs/.nso/.nca/.nsp/.xci/.nsz/.xcz, title keys, builder work folders and stores, longshot_romfs.idx, work/, the dev folder (bases, packs, runtimes), longshot.exe, longshot_vk.dll or other build output, run profiles (perf/Tracy captures), frame dumps, the game folder's cache/.
+- Zero vendor SDKs: NVIDIA DLSS SDK, AMD FSR runtime, Intel libxess.dll - never committed, bundled or uploaded.
+- Zero binaries and saves without scrub: only scrubbed saves under assets/saves/ (one slot each, progress.sav + caption.sav only, picture greyed and date reset by scripts/longshot_saves.py scrub, passing check-repo-saves, made fresh for the farm).
+- Allowed out of the PC: longshot_log.txt, screenshots, videos, assets/profiles/ (no game code or data), assets/routes/ validated by dev.py route check.
+- Check git status before committing; unsure whether a file is game data - leave it out.
+
+## Description
+- Title: Conventional Commit ("fix(vk): ..." / "feat(vk): ..."); PRs are squash-merged, the title is the commit on main.
+- Body follows .forgejo/pull_request_template.md exactly; validate with longshot-main's scripts/check_pr_description.py. Commit hashes only in Measurements (the commits really tested), nowhere else in the body.
+- ## Summary: one or two plain sentences a player could follow - what was wrong or missing, what this changes, the result; for a fix, how to see the bug on main (where, the steps, what happens); the VUID broken; the files or functions a reviewer should read first; "Fixes #N" / "See #N" only if an issue exists.
+- ## Testing: honest - only what was really run, on the test PC. **Tested:** Seen on (the test PC, full text from UPSTREAM.md, Setup, Test PC), Settings and switches, Steps (the game-free test on main), Expected, Actual, what you saw; then a **Built and played:** line ("this commit builds on Windows (llvm-mingw back end) and on Linux (`longshot_vk.so`, without and with AMD FSR 4). Played on <the test PC, full text>: the game runs normally.") only after the nightly built it and the user played it; **Still to test:** what this could affect that has not run - each item says where, what to do, what to expect and who runs it ("@Beanstalk ..." or "by hand") - or "None" when Tested covers it; a test request only if the user asks.
+- ## Measurements: **Verdict:**; Before: main @ <hash> = github/longshot-main alone, After: this PR @ <hash> = longshot-main plus the branch (another base only with a Baseline: line saying why); Setup: the test PC (full text), the scene and settings, what was measured and how, naming the RX_MARCH level both sides were built with (measurement builds use RX_MARCH=x86-64-v3), and that each side runs in its own block; what counts by kind: a fix shows its game-free test failing on main and passing on the PR, a feat shows it working in the game, and any cost either may have is measured in the game (Nothing gets worse); runs: each side in one block, all its runs in a row (main first, then each PR; one main block serves every PR of a batch) so each DLL builds its own shader cache - a warm-up, then at least 2 runs, more when the gap is small next to the spread between runs, the median, and the verdict within the spread when the sides overlap; game runs follow the measure skill (the same options file, frame generation off, the cap off or stated, no profiling switches, what ran read back from longshot_log.txt); a table with every run and the median plus the log lines or test output the numbers come from; a switch the change adds or changes: the default it ships at and the numbers that chose it; or one line saying why there is nothing to measure.
+- ## Risks: what could break, how to turn it off (a switch, or that a revert is enough), what a player notices after updating (saves, longshot_options.ini, the caches) or "nothing".
+- Depth: explain in deep detail - what the player notices, the bug step by step, the exact VUID texts, before/after code, what the test checks and its results, the risks; only Summary stays plain (docs/dev/standards.md).
+- feat/*: the same template with a "feat(vk): ..." title; Summary describes the hardware or setting where the feature acts and what happens without it; Measurements compare main and the PR the same way; Risks names its RX_VK_* switch if it has one.
+- PRs and PR comments may name a public Longshot PR or issue (ours or another contributor's) only when it matters to the change: a dependency ("Depends on #n"), an overlap or the same fix. Never name what reviewers cannot see: the user's branches without a Longshot PR, play, our nightlies, where it was built (GitHub Actions, nightly, run numbers) or whether it was played alone or with others - those details go only in UPSTREAM.md.
+
+## Checklist
+- Every box ticked before ready, none left with only a reason; settle every box yourself from the diff, the checks and the runs.
+- ### Ready for review: all five boxes - one topic on current main with a Conventional Commit title; tested on my own PC in the game as Testing says; `mise run test` passes, naming any failure that also fails on main; measured against main or Measurements says why not; no game files, build output or hand-edited generated files, third_party untouched, nothing GPL-incompatible.
+- ### When it applies: keep and tick only the boxes that apply - a fix: a game-free test that fails on main and passes here; a switch added or changed: it ships at the default the measurements chose, with its row in gpu/vk/switches.def; a check under tests/ that reads changed source is updated, not weakened; MKWVK_API_VERSION bumped (if MkwVkHost or MkwVkRenderer in gpu/vk/vk_api.h changed); the SPIR-V headers regenerated (if a shader changed); host code builds on Windows (llvm-mingw) and Linux, with UTF-8 paths (only once it was built on both); screenshots of the same spot on main and here (for a change that shows on screen); docs updated; AI assistance recorded with Assisted-by: / Co-Authored-By: trailers; add any other box that forge.py pr status hints at, if it applies.
+- ### Ready to merge: ticked during review - everything in Still to test has run, its results in Tested; Tier 1 hardware it can affect is tested; approved in review, every comment answered; CI passes on the head, on current main measured again or a comment says why the numbers still hold.
+- For each measured game run add a file under docs/tested/ (named with the public handle); none without a game run.
+
+## Steps
+- Write the body to C:\Julio\Agente\Work\<branch>.md (LF) and run `forge.py pr create` (opens it as WIP).
+- Then `forge.py pr status`: fix everything it lists in Work\<branch>.md, reread the whole file from disk, then `forge.py pr update` (body plus a required comment, plus branch to push new commits) and `forge.py pr ready`.
+- Until it is ready, keep the description current and post a comment for each new commit, measurement or test run. Read the output of each command.
+
+## After ready
+- Published PRs: read their status and reviews when needed (forge.py pr status and reviews), without asking. A review asking for changes or a failing check is first checked against the code and the written rules (Developing: Vulkan claims, tests) before touching anything; only if it is right, fix it on the branch with the same rules, then `forge.py pr update` (branch, body and a comment answering the review), report it in the reply, and bring the changed branch into the nightly (git-workflow.instructions.md, section 5b). If it is not right, or only partly, change nothing for the part that is not, and record in UPSTREAM.md, Log, which point was checked and why it was not applied. Never post anything else on it: no comments without a change, no repeated status checks. This does not stop rebasing its branch on github with the others (section 5).
+- When a PR is marked ready, add a "PR:" item for it to UPSTREAM.md, Pending chat posts (how it is sent: team-chat.instructions.md).
+
+## On hold
+- A PR set back to WIP (`forge.py pr wip`, with a comment saying why) because a measurement shows a cost or a bug is found in it. Its branch leaves play and the nightly at once: rebuild play without it, run the related tests of the branches that overlap it, then merge play into myfork/github-releases and restore the files the branch changed to play's content in one commit (files only the branch added are removed), and push as in section 5b. Its branch keeps being rebased with the others (section 5).
+- Once fixed, it comes back through section 5b as a new branch, is measured again against main (Measurements), and only then is marked ready. Plain WIP PRs (new, not yet ready) and branches without a PR are not on hold.
+- A branch stacked on a branch on hold is on hold too: it leaves play and the nightly with its parent (the removal commit restores its files as well), keeps being rebased onto it with --onto, and comes back through section 5b with it, tested again and measured again against main; if the parent is dropped, it is rebased with --onto github/longshot-main when it does not need the parent's code, otherwise it is redone or dropped too. Note it in UPSTREAM.md, State.
+
+## Links
+- Rebase previo y fix check: .github\instructions\git-workflow.instructions.md (sections 5/5b).
+- DLLs de medicion y L-Measure: C:\Julio\Agente\UPSTREAM.md (Setup, Measurements).
+- Anuncio PR: en el chat, .github\instructions\team-chat.instructions.md (item "PR:").
