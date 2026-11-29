@@ -10,10 +10,10 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TARGET = "http://127.0.0.1:1235"
-MAX_PROMPT_TOKENS = 61000   # Dispara limpieza antes de tocar los 65,536 de la 9070 XT
-KEEP_TARGET_TOKENS = 38000  # Conserva tus instrucciones completas + historial reciente con amplio margen
-MAX_GEN_TOKENS = 16384      # Evita bucles gigantes de escritura que llenen los 65,536 tokens
-FAST_SKIP_CHARS = 155000    # Debajo de 155k chars (~43k tok reales) evita llamadas HTTP previas de tokenizado
+MAX_PROMPT_TOKENS = 69000   # Dispara limpieza antes de tocar los 73,728 de la 9070 XT
+KEEP_TARGET_TOKENS = 44000  # Conserva tus instrucciones completas + historial reciente con amplio margen
+MAX_GEN_TOKENS = 16384      # Evita bucles gigantes de escritura que llenen los 73,728 tokens
+FAST_SKIP_CHARS = 185000    # Debajo de 185k chars (~51k tok reales) evita llamadas HTTP previas de tokenizado
 PROGRESS_PATH = r"C:\Julio\Agente\progreso.md"
 
 PROXY_PORT = 1234           # Puerto local donde escucha el proxy (127.0.0.1:PROXY_PORT)

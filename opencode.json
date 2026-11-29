@@ -40,9 +40,9 @@
       },
       "models": {
         "qwen3.8-27b": {
-          "name": "Qwen3.8-27B (65K)",
+          "name": "Qwen3.8-27B (72K)",
           "limit": {
-            "context": 65536,
+            "context": 73728,
             "output": 16384
           }
         }
