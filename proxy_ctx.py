@@ -16,6 +16,27 @@ MAX_GEN_TOKENS = 16384      # Evita bucles gigantes de escritura que llenen los 
 FAST_SKIP_CHARS = 155000    # Debajo de 155k chars (~43k tok reales) evita llamadas HTTP previas de tokenizado
 PROGRESS_PATH = r"C:\Julio\Agente\progreso.md"
 
+PROXY_PORT = 1234           # Puerto local donde escucha el proxy (127.0.0.1:PROXY_PORT)
+MAX_TOOL_CHARS = 18000      # Tope normal de caracteres por salida de herramienta en el historial
+TRIM_PRUNE_MID = 10000      # Primer recorte de emergencia por mensaje si se pasa MAX_PROMPT_TOKENS
+TRIM_PRUNE_HARD = 3500      # Segundo recorte extremo por mensaje si aun no cabe en VRAM
+MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de progreso.md al inyectar estado
+RESCUE_DROP_TOK = 6000      # Caida minima de tokens estimados para detectar compactacion del IDE
+RESCUE_DROP_MSGS = 2        # Caida minima de mensajes no-sistema para disparar [PROXY-RESCUE]
+MAX_CONSEC_READS = 3        # Lecturas seguidas permitidas sin progreso.md antes de frenar bucle
+READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
+SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
+EXACT_SIG_HIST_LEN = 4      # Ventana de firmas exactas para detectar repeticiones identicas
+LOOP_EXACT_THRESH = 2       # Repeticiones exactas para disparar ALERTA LOOP
+LOOP_SIMILAR_THRESH = 5     # Repeticiones similares para disparar ALERTA LOOP
+BLOCK_TOOLS_MAX_TOK = 2048  # Limite de tokens de salida cuando se bloquean herramientas por bucle
+MAX_THINK_ALERT = 12000     # Caracteres de pensamiento sin salida antes de lanzar alerta
+CHARS_PER_TOKEN = 3.6       # Factor aproximado de conversion de caracteres a tokens
+FAST_TEMP = 0.15            # Temperatura en modo !fast
+FAST_TOP_P = 0.8            # Top-p en modo !fast
+FAST_PRES_PENALTY = 0.0     # Presence penalty en modo !fast
+FAST_MAX_TOKENS = 4096      # Maximo de tokens generados en modo !fast
+
 # Whitelist de herramientas permitidas (el resto de schemas se filtran para ahorrar VRAM):
 #
 # Visual Studio 2026 (27 schemas totales):
@@ -203,7 +224,7 @@ def count_tokens(messages: list, tools: list = None) -> int:
         return sum(len(str(m)) for m in messages) // 3
 
 
-def trim_msg_content(msg: dict, max_chars: int = 12000) -> bool:
+def trim_msg_content(msg: dict, max_chars: int = MAX_TOOL_CHARS) -> bool:
     content = msg.get("content")
     half = max_chars // 2
     if isinstance(content, str) and len(content) > max_chars:
@@ -258,7 +279,7 @@ def inject_hint_into_last_user(messages: list, hint: str) -> None:
             break
 
 
-def read_active_progress(max_chars: int = 4000) -> str:
+def read_active_progress(max_chars: int = MAX_PROGRESS_CHARS) -> str:
     try:
         if os.path.isfile(PROGRESS_PATH):
             with open(PROGRESS_PATH, "r", encoding="utf-8", errors="ignore") as f:
@@ -387,7 +408,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             block_tools = True
         cur_est = (role_chars['sys'] + role_chars['user'] + role_chars['asst'] + role_chars['tool']) // 3
         cur_msgs = len(non_sys)
-        dropped_hist = (STATE.get("prev_est_tok", 0) - cur_est > 6000) and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= 2)
+        dropped_hist = (STATE.get("prev_est_tok", 0) - cur_est > RESCUE_DROP_TOK) and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= RESCUE_DROP_MSGS)
         if dropped_hist:
             prog_now = read_active_progress()
             if prog_now:
@@ -460,9 +481,9 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                 r_hist = STATE.setdefault("recent_reads", [])
                 is_dup_read = r_sig in r_hist
                 r_hist.append(r_sig)
-                if len(r_hist) > 10:
+                if len(r_hist) > READ_HIST_LEN:
                     del r_hist[0]
-                if not os.path.isfile(PROGRESS_PATH) and STATE["consec_reads"] >= 3:
+                if not os.path.isfile(PROGRESS_PATH) and STATE["consec_reads"] >= MAX_CONSEC_READS:
                     runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Llevas 3+ lecturas seguidas sin crear {PROGRESS_PATH}. DETEN lecturas, crea {PROGRESS_PATH} YA y edita dentro de un script Python en el workspace sin imprimir archivos largos.]")
                     block_tools = True
                 elif os.path.isfile(PROGRESS_PATH) and is_dup_read:
@@ -519,7 +540,7 @@ def prune_if_needed(messages: list, tools: list = None, approx_chars: int = None
         ) + get_tools_chars(tools)
 
     if approx_chars < FAST_SKIP_CHARS:
-        est_tok = max(int(approx_chars / 3.6), 1)
+        est_tok = max(int(approx_chars / CHARS_PER_TOKEN), 1)
         return messages, est_tok, None
 
     total = count_tokens(messages, tools)
@@ -581,7 +602,7 @@ def prune_if_needed(messages: list, tools: list = None, approx_chars: int = None
             idx = next_idx
 
         if valid_cuts:
-            target_chars = int(KEEP_TARGET_TOKENS * 3.6)
+            target_chars = int(KEEP_TARGET_TOKENS * CHARS_PER_TOKEN)
             def _msg_c(m):
                 return len(extract_text(m.get("content"))) + sum(len(str(((tc.get("function") or {}).get("name") or ""))) + len(str(((tc.get("function") or {}).get("arguments") or ""))) for tc in (m.get("tool_calls") or []))
             base_chars = sum(_msg_c(m) for m in (sys_msgs + anchor)) + get_tools_chars(tools)
@@ -606,16 +627,16 @@ def prune_if_needed(messages: list, tools: list = None, approx_chars: int = None
         for idx_m, msg in enumerate(rest):
             if idx_m >= protected:
                 break
-            if trim_msg_content(msg, 10000):
+            if trim_msg_content(msg, TRIM_PRUNE_MID):
                 extreme_trimmed += 1
                 if count_tokens(sys_msgs + anchor + rest, tools) <= MAX_PROMPT_TOKENS:
                     break
         if count_tokens(sys_msgs + anchor + rest, tools) > MAX_PROMPT_TOKENS and anchor:
-            if trim_msg_content(anchor[0], 10000):
+            if trim_msg_content(anchor[0], TRIM_PRUNE_MID):
                 extreme_trimmed += 1
         if count_tokens(sys_msgs + anchor + rest, tools) > MAX_PROMPT_TOKENS:
             for msg in anchor + rest:
-                if trim_msg_content(msg, 3500):
+                if trim_msg_content(msg, TRIM_PRUNE_HARD):
                     extreme_trimmed += 1
                     if count_tokens(sys_msgs + anchor + rest, tools) <= MAX_PROMPT_TOKENS:
                         break
@@ -656,13 +677,13 @@ def check_loop(sig_raw: str, prev_err: bool = False) -> str:
         is_exact = exact_digest in recent_exact
         recent.append(digest)
         recent_exact.append(exact_digest)
-        if len(recent) > 6:
+        if len(recent) > SIG_HIST_LEN:
             del recent[0]
-        if len(recent_exact) > 4:
+        if len(recent_exact) > EXACT_SIG_HIST_LEN:
             del recent_exact[0]
         if is_repeat and not prev_err:
             STATE["repeat_count"] += 1
-            threshold = 2 if is_exact else 5
+            threshold = LOOP_EXACT_THRESH if is_exact else LOOP_SIMILAR_THRESH
             if STATE["repeat_count"] < threshold:
                 return ""
             return f" [ALERTA LOOP x{STATE['repeat_count'] + 1}]"
@@ -720,10 +741,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     ctk["enable_thinking"] = think_on
                     body["chat_template_kwargs"] = ctk
                     if not think_on:
-                        body["temperature"] = 0.15
-                        body["top_p"] = 0.8
-                        body["presence_penalty"] = 0.0
-                        body["max_tokens"] = 4096
+                        body["temperature"] = FAST_TEMP
+                        body["top_p"] = FAST_TOP_P
+                        body["presence_penalty"] = FAST_PRES_PENALTY
+                        body["max_tokens"] = FAST_MAX_TOKENS
                     else:
                         cur_max = body.get("max_tokens")
                         if not isinstance(cur_max, int) or cur_max <= 0 or cur_max > MAX_GEN_TOKENS:
@@ -763,7 +784,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             _cleaned_msgs.append(_msg_t)
                         elif _r_t == "tool":
                             if _valid_tc_ids and (not _msg_t.get("tool_call_id") or _msg_t.get("tool_call_id") in _valid_tc_ids):
-                                trim_msg_content(_msg_t, 12000)
+                                trim_msg_content(_msg_t, MAX_TOOL_CHARS)
                                 _cleaned_msgs.append(_msg_t)
                         else:
                             _valid_tc_ids = set()
@@ -776,7 +797,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         if meta_in.get("block_tools"):
                             body.pop("tools", None)
                             body.pop("tool_choice", None)
-                            body["max_tokens"] = 2048
+                            body["max_tokens"] = BLOCK_TOOLS_MAX_TOK
                     body["messages"], ctx_tokens_sent, _ = prune_if_needed(
                         body["messages"], body.get("tools"), approx_c
                     )
@@ -925,7 +946,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     alerts.append("[ALERTA CORTADO POR MAX_TOKENS]")
                 if meta_in and meta_in.get("block_tools"):
                     alerts.append("[BLOCK-TOOLS]")
-                if think_chars > 12000 and out_chars == 0 and not tool_calls_acc:
+                if think_chars > MAX_THINK_ALERT and out_chars == 0 and not tool_calls_acc:
                     alerts.append("[ALERTA THINK EXCESIVO SIN SALIDA]")
                 alerts_str = (" " + " ".join(alerts)) if alerts else ""
 
@@ -1029,6 +1050,6 @@ if __name__ == "__main__":
             f.write("")
     except Exception:
         pass
-    server = SilentHTTPServer(("127.0.0.1", 1234), ProxyHandler)
-    log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY] Escuchando en http://127.0.0.1:1234 -> http://127.0.0.1:1235 | Log: {LOG_PATH}")
+    server = SilentHTTPServer(("127.0.0.1", PROXY_PORT), ProxyHandler)
+    log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY] Escuchando en http://127.0.0.1:{PROXY_PORT} -> http://127.0.0.1:1235 | Log: {LOG_PATH}")
     server.serve_forever()

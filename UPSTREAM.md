@@ -2,11 +2,11 @@
 
 State, setup and history of the Longshot work; the rules are in C:\Julio\Agente\Longshot\.github\copilot-instructions.md; PR rules (body, checklist, pr ready) live in C:\Julio\Agente\PR-GUIDE.md.
 
-## State (2026-11-26)
+## State (2026-11-29)
 - github/longshot-main (the base): 201f8868 (pushed 2026-11-26, Log 284); Longshot main is 201f8868 (synced, ls-remote 2026-11-26); every branch below is on 201f8868 (Log 284).
 - Every branch below is on 201f8868 (none stacked) and equal on github (pushed by name with --force-with-lease, Log 284); tu fork en magicbean has the heads of the six PRs, stale until their next forge.py update.
 - play (local only): 0c1f5412 (rebuilt from scratch 2026-11-26, Log 284), 6 branches (19 branch commits, 5 merge commits, fix/vk-unswizzle-sparse fast-forwarded).
-- myfork/github-releases 44bd3645 = github main (merges play 0c1f5412; Log 284).
+- myfork/github-releases 1455dfc4 (local, ahead of github main 44bd3645, not pushed: the ported Longshot release flow - release.yml nightly gate and builder-once-per-platform, build-linux.yml, build-windows.yml, scripts/release.py --keep-days; Log 287).
 - Launcher: myfork/github-releases fffcca1 = its github main, on top of launcher-main 6887d57 (= upstream LongshotLauncher main, ls-remote 2026-11-23, Log 275); the fork's 5 setup commits sit over it, nothing to rebase. The clone of juliotec/LL-Upstream is C:\Julio\Agente\LL-Upstream (Log 259).
 
 | Branch | Hash | Its tests | PR / state |
@@ -23,6 +23,7 @@ Next:
 2. Open fix PRs, all ready for review: #925, #1033, #1051, #1052. feat/vk-maintenance5-rgb5a1 can get its PR when the user asks; feat/vk-d24-copies only after #1033 merges (body ready in Work\feat-vk-d24-copies.md; rebase, Fix check, add Depends on #1033 to the body).
 3. Any PR body missing the test PC CPU/RAM gets it at its next update.
 4. Launcher: on top of launcher-main 6887d57 (= upstream main); nothing pending.
+5. myfork/github-releases 1455dfc4 is local: push to github main (triggers the nightly with the new release flow) when the user says; the commit is verified (blobs equal to the reviewed Temp files).
 
 ## Setup
 ### Test PC
@@ -123,6 +124,7 @@ Append-only (condensed once, 2026-11-15, user approved).
 284. 2026-11-26: section 5 rebase completed (user asked). github/longshot-main is 201f8868 (Longshot main synced, ls-remote 2026-11-26). The 6 branches are unswizzle-sparse 00a35961, d24-fallback 295429cd, d24-readback 59d794e4, d24-copies 598573ab, d24-depth-bias 7a15ca13 and maintenance5-rgb5a1 86cbdbaa. fix/vk-border-color-format dropped: Longshot already has it (201f8868, its 153 test cases pass); github and local branches deleted. play is 0c1f5412 (rebuilt from scratch). myfork/github-releases 44bd3645 merged play; pushed to github main without force. Nightly run 45872743580 FAILED: the stale .github/workflows/release.yml runs scripts/tools.py, absent from the tree (Longshot refactored its release process); fix pending a user decision.
 285. 2026-11-27: cleaned the dead history from UPSTREAM.md and changed the rules (user task): all - Dropped: lines and the Fix check entries before 2026-11-26 moved verbatim to C:\Julio\Agente\UPSTREAM-log-archive.md; State and Next cleaned of merged/closed/dropped PRs and branches (#403, #595, #621, #661, #671, #672, #919, #920, #923, #924, #1031, #1038, #1232, #1241 to #1251, #1448, #1555, #1556, wmma-regs, Longshot PR #287, border-color-format), keeping the 6 active branches and the real pending items; Decisions trimmed to the operative ones (the rest archived); new rules in copilot-instructions.md (Start here, Dated entries: YYYY-MM-DD on every dated entry, State/Next only the active photo, Fix check keeps only the latest dated check, Decisions only operative decisions) and git-workflow.instructions.md section 6 (dropped branches recorded with date in that day's check and Log, no permanent lists). Backups in Temp.
 286. 2026-11-27: closed PR #1232 on the forge (user task): fix/vk-border-color-format was already merged into Longshot main as 201f8868, so the PR was superseded and closed; its head branch had already been deleted (Log 284); posted a Done: to the team chat.
+287. 2026-11-29: ported Longshot's new release flow (github/longshot-main 201f8868) into the fork: .github/workflows/release.yml (nightly-age wait/skip, git-cliff nightly-news, builder once per platform via windows needs linux, two-tier artifact downloads, prune --keep 20 --keep-days 5), build-linux.yml and build-windows.yml (ubuntu-24.04, pinned fork actions, two-tier uploads, the longshot-builder-linux-tool handoff linux to windows; dropped: seal broker, ci gate, dav1d test, Forgejo-only pieces) and scripts/release.py (--keep-days for prune). Committed 1455dfc4 on myfork/github-releases (local only, not pushed); verified by anchor checks against the sources and committed blobs equal to the reviewed Temp files.
 
 ## Fix check
 Only the latest dated check stays here (rule: copilot-instructions.md, Start here, Dated entries).
