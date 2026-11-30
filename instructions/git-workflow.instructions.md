@@ -12,7 +12,7 @@ description: "Git workflow: branches, updating from Longshot, fix check, nightli
 - play = local-only throwaway integration branch: longshot-main + every fix/* and feat/* merged except those on hold and the branches stacked on them (PR-GUIDE.md, On hold) and those in progress (a branch the user says is not finished, marked in progress in UPSTREAM.md, State: pushed to github by name and measured with its own DLLs, but enters play and the nightly through section 5b only when the user says it is finished); their tests run there; rebuilt from scratch on each update; never pushed.
 - myfork/github-releases = fork-main (our release key) + GitHub workflows + play merged; pushed as github main without force. It carries every branch except those in progress (never merged until finished) and those on hold (removed by a commit bringing their files back to play's content, since github main is never rewritten); a PR never does.
 - Launcher exception: no play; its myfork/github-releases is rebased onto github/launcher-main and pushed with --force-with-lease.
-## 5. Updating from Longshot (when the user asks, and before every PR the user asks for)
+## 5. Updating from Longshot (when the user asks, before every PR the user asks for, and when a published PR is not mergeable)
 - PR body, checklist and pr ready: C:\Julio\Agente\PR-GUIDE.md (this file covers only branches, rebase, fix check and nightlies).
 A rebase always covers ALL branches, never partial, even when preparing a PR. In order, without asking:
 UPSTREAM.md (State) holds the pre-rebase photo until step 10 updates it: after a context pruning, never use UPSTREAM.md to question or repeat steps already marked [x] in progreso.md.
@@ -41,7 +41,7 @@ UPSTREAM.md (State) holds the pre-rebase photo until step 10 updates it: after a
 ## 6. Fix check
 On every rebase and before every PR, for each fix/* and feat/*:
 1. git cherry github/longshot-main <branch> (a "-" means the same patch is already there).
-2. Run the branch's own test on github/longshot-main: if it passes there, Longshot already has it (maybe by another PR, with a different patch).
+2. Run the branch's own test on github/longshot-main and read the branch's changed code alongside the corresponding function/block on github/longshot-main: if the test passes there, or Longshot already implements the same fix or behavior with different names/structure, Longshot already has it (maybe by another PR, with a different patch).
 - In the fix check, always clean the temporary worktree with git reset --hard && git clean -fd between branch and branch, and delete the worktree as soon as the fix check is over.
 - Either way the branch is dropped: not rebased, not merged into play, no PR; delete its github and local branches immediately, and record it with a YYYY-MM-DD date only in that day's entry of the latest Fix check and in the Log of that session - never keep permanent lists of deleted branches in UPSTREAM.md. Record every check there too (dated YYYY-MM-DD), even when nothing is dropped. A branch stacked on a dropped one is rebased with --onto github/longshot-main and noted in UPSTREAM.md, State.
 ## 10. Nightlies

@@ -23,7 +23,6 @@ TRIM_PRUNE_HARD = 3500      # Segundo recorte extremo por mensaje si aun no cabe
 MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de progreso.md al inyectar estado
 RESCUE_DROP_TOK = 6000      # Caida minima de tokens estimados para detectar compactacion del IDE
 RESCUE_DROP_MSGS = 2        # Caida minima de mensajes no-sistema para disparar [PROXY-RESCUE]
-MAX_CONSEC_READS = 3        # Lecturas seguidas permitidas sin progreso.md antes de frenar bucle
 READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
 SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
 EXACT_SIG_HIST_LEN = 4      # Ventana de firmas exactas para detectar repeticiones identicas
@@ -79,7 +78,6 @@ STATE = {
     "step_num": 0,
     "recent_sigs": [],
     "repeat_count": 0,
-    "consec_reads": 0,
     "fast_mode": False,
     "fast_budget": None,
     "fast_effort": None,
@@ -435,7 +433,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
             STATE["repeat_count"] = 0
-            STATE["consec_reads"] = 0; STATE["recent_reads"] = []
+            STATE["recent_reads"] = []; STATE["recent_read_outs"] = []
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
         else:
@@ -489,23 +487,27 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                     and bool(RE_READ_CMD.search(real_args))
                 )
             )
-            if is_read:
-                STATE["consec_reads"] += 1
-                r_norm = real_args
-                r_sig = hashlib.sha1(r_norm.encode("utf-8", errors="ignore")).hexdigest()
+            if is_read and not is_err:
+                r_sig = hashlib.sha1(real_args.encode("utf-8", errors="ignore")).hexdigest()
                 r_hist = STATE.setdefault("recent_reads", [])
                 is_dup_read = r_sig in r_hist
                 r_hist.append(r_sig)
                 if len(r_hist) > READ_HIST_LEN:
                     del r_hist[0]
-                if not os.path.isfile(PROGRESS_PATH) and STATE["consec_reads"] >= MAX_CONSEC_READS:
-                    runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Llevas 3+ lecturas seguidas sin crear {PROGRESS_PATH}. DETEN lecturas, crea {PROGRESS_PATH} YA y edita dentro de un script Python en el workspace sin imprimir archivos largos.]")
+                out_clean = last_txt.strip()
+                out_sig = hashlib.sha1(out_clean.encode("utf-8", errors="ignore")).hexdigest() if len(out_clean) > 40 else ""
+                o_hist = STATE.setdefault("recent_read_outs", [])
+                is_dup_out = bool(out_sig and out_sig in o_hist)
+                if out_sig:
+                    o_hist.append(out_sig)
+                    if len(o_hist) > READ_HIST_LEN:
+                        del o_hist[0]
+                if is_dup_read or is_dup_out:
+                    runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Ya leiste este mismo archivo/rango o recibiste exactamente la misma salida en esta orden. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
                     block_tools = True
-                elif os.path.isfile(PROGRESS_PATH) and is_dup_read:
-                    runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Ya leiste este mismo archivo/rango en esta orden. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes para continuar con {PROGRESS_PATH}.]")
-                    block_tools = True
-            else:
-                STATE["consec_reads"] = 0
+            elif not is_read and not os.path.isfile(PROGRESS_PATH):
+                if re.search(r"\b(?:git|forge\.py|clang\+\+|glslang|gh_dispatch)\b", real_args, re.I):
+                    runtime_hints.append(f"[RECORDATORIO PROXY: Vas a ejecutar comandos de trabajo y aun no existe {PROGRESS_PATH}. Crealo en este paso antes de continuar.]")
 
     injected_chars = 0
     if runtime_hints:
@@ -870,8 +872,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         if "<tool_call>" in s_chk or "<function=" in s_chk:
                             xml_cut = True
                             notice = json.dumps({"choices": [{"index": 0, "delta": {"content": "\n\n[Freno anti-loop del proxy: se detuvo una llamada repetida. Escribe continua para seguir con el siguiente paso.]"}}]})
-                            self.wfile.write(f"data: {notice}\n\n".encode("utf-8"))
+                            stop_evt = json.dumps({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+                            self.wfile.write(f"data: {notice}\n\ndata: {stop_evt}\n\ndata: [DONE]\n\n".encode("utf-8"))
                             self.wfile.flush()
+                            finish_reason = "stop"
                     if not xml_cut:
                         self.wfile.write(chunk)
                         self.wfile.flush()
