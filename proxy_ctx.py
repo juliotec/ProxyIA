@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TARGET = "http://127.0.0.1:1235"
 MAX_PROMPT_TOKENS = 69000   # Dispara limpieza antes de tocar los 73,728 de la 9070 XT
-KEEP_TARGET_TOKENS = 44000  # Conserva tus instrucciones completas + historial reciente con amplio margen
+KEEP_TARGET_TOKENS = 45000  # Conserva tus instructiones completas + historial reciente con amplio margen
 MAX_GEN_TOKENS = 16384      # Evita bucles gigantes de escritura que llenen los 73,728 tokens
 FAST_SKIP_CHARS = 185000    # Debajo de 185k chars (~51k tok reales) evita llamadas HTTP previas de tokenizado
 PROGRESS_PATH = r"C:\Julio\Agente\progreso.md"
@@ -32,10 +32,10 @@ LOOP_SIMILAR_THRESH = 5     # Repeticiones similares para disparar ALERTA LOOP
 BLOCK_TOOLS_MAX_TOK = 2048  # Limite de tokens de salida cuando se bloquean herramientas por bucle
 MAX_THINK_ALERT = 12000     # Caracteres de pensamiento sin salida antes de lanzar alerta
 CHARS_PER_TOKEN = 3.6       # Factor aproximado de conversion de caracteres a tokens
-FAST_TEMP = 0.15            # Temperatura en modo !fast
-FAST_TOP_P = 0.8            # Top-p en modo !fast
-FAST_PRES_PENALTY = 0.0     # Presence penalty en modo !fast
-FAST_MAX_TOKENS = 4096      # Maximo de tokens generados en modo !fast
+FAST_TEMP = 0.15            # Temperatura en modo #fast
+FAST_TOP_P = 0.8            # Top-p en modo #fast
+FAST_PRES_PENALTY = 0.0     # Presence penalty en modo #fast
+FAST_MAX_TOKENS = 4096      # Maximo de tokens generados en modo #fast
 
 # Whitelist de herramientas permitidas (el resto de schemas se filtran para ahorrar VRAM):
 #
@@ -293,12 +293,12 @@ def read_active_progress(max_chars: int = MAX_PROGRESS_CHARS) -> str:
 
 
 # Comando rapido al inicio del prompt:
-#   !fast -> Apaga <think> (0 tokens de razonamiento) y aplica temp=0.15, top_p=0.8, presence_penalty=0.0, max_tokens=4096
-RE_FAST_CMD = re.compile(r"(?:^|\n|>)\s*!fast(?:[\s:\-\t\r\n]+|$)", re.I)
+#   #fast -> Apaga <think> (0 tokens de razonamiento) y aplica temp=0.15, top_p=0.8, presence_penalty=0.0, max_tokens=4096
+RE_FAST_CMD = re.compile(r"(?:^|\n|>)\s*#fast(?:[\s:\-\t\r\n]+|$)", re.I)
 
 
 def apply_thinking_switch(messages: list) -> bool:
-    """Detecta !fast en el ultimo mensaje real del usuario y mantiene el estado en toda la orden."""
+    """Detecta #fast en el ultimo mensaje real del usuario y mantiene el estado en toda la orden."""
     if not messages:
         return True
 

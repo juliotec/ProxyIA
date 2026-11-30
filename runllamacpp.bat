@@ -1,5 +1,5 @@
 @echo off
-title Servidor IA ROCm - Qwen3.8-27B + Anti-Overflow Proxy (RX 9070 XT)
+title Servidor IA ROCm - Qwen3.8-27B (72K) + Anti-Overflow Proxy (RX 9070 XT)
 
 set "BAT_DIR=%~dp0"
 set "LLAMA_DIR=C:\Julio\Binarios\llama-cpp"
@@ -38,7 +38,8 @@ echo Iniciando Qwen3.8-27B en RX 9070 XT (ROCm) - Puerto interno 1235...
 echo Carpeta BAT : %BAT_DIR%
 echo Binario     : %LLAMA_DIR%
 echo Modelo      : %MODEL_PATH%
-echo Endpoint    : http://localhost:1234/v1 (Proxy 61K->38K + !fast + Reasoning 1024)
+echo Contexto    : 73728 tokens (72K), KV q8_0, MTP draft max 6)
+echo Endpoint    : http://localhost:1234/v1 (Proxy 69K-^>45K + #fast + Reasoning 1024)
 echo Log         : %LOG_FILE%
 echo.
 
@@ -53,3 +54,4 @@ taskkill /FI "WINDOWTITLE eq llama-server-rocm*" /F >nul 2>&1
 echo.
 echo Servidor y proxy detenidos. VRAM liberada.
 pause
+
