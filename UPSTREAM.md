@@ -2,7 +2,7 @@
 
 State, setup and history of the Longshot work; the rules are in C:\Julio\Agente\Longshot\.github\copilot-instructions.md; PR rules (body, checklist, pr ready) live in C:\Julio\Agente\PR-GUIDE.md.
 
-## State (2026-11-29)
+## State (2026-11-30)
 - github/longshot-main (the base): 01d6878b (Longshot main moved from 201f8868, fetched 2026-11-29); the four feat/vk-d24-* branches below are rebased onto it (Log 289); the other two (unswizzle-sparse, maintenance5-rgb5a1) are still on 201f8868 until the next section 5 update.
 - The four feat/vk-d24-* branches are on 01d6878b and equal on github (pushed by name with --force-with-lease, Log 289); none stacked. tu fork en magicbean has the old heads of the six PRs, stale until their next forge.py update.
 - play (local only): 0c1f5412 (rebuilt from scratch 2026-11-26, Log 284), 6 branches (19 branch commits, 5 merge commits, fix/vk-unswizzle-sparse fast-forwarded).
@@ -11,7 +11,7 @@ State, setup and history of the Longshot work; the rules are in C:\Julio\Agente\
 
 | Branch | Hash | Its tests | PR / state |
 |---|---|---|---|
-| fix/vk-unswizzle-sparse | 00a35961 | test_unswizzle_gpu_guards | #925 ready for review; HumanBean review answered (updated 2026-11-19, Log 205); reviews read again in Log 257: nothing new |
+| fix/vk-unswizzle-sparse | 00a35961 | test_unswizzle_gpu_guards | #925 ready for review; HumanBean review answered (updated 2026-11-19, Log 205); reviews read again in Log 257: nothing new; HumanBean requested changes 2026-11-30 (the description did not follow the current template; the code is correct) - the description was restructured to the template, the checker passes, comment posted (Log 292) |
 | feat/vk-d24-fallback | 55081f8e | test_d24_fallback, test_pipeline_state_portable, test_pipeline_states, test_texture_staging_publication | #1033 ready for review; rebased onto 01d6878b (Log 289) |
 | feat/vk-d24-readback | 2a71a708 | test_d24_readback | #1051 ready for review; rebased onto 01d6878b (Log 289) |
 | feat/vk-d24-copies | 4c53defa | test_d24_copies | no PR yet (claimed); waits for #1033 to be merged (user decision 2026-11-16): not stacked, it needs no d24-fallback code, but on main DEPTH24 is never D32_SFLOAT so it never runs; rebased onto 01d6878b (Log 289) |
@@ -20,7 +20,7 @@ State, setup and history of the Longshot work; the rules are in C:\Julio\Agente\
 
 Next:
 1. Published PRs: their status and reviews are read without asking when needed; a review asking for changes or a failing check is first checked against the code and the rules, and only if it is right fixed on the branch, sent with forge.py pr update and brought into the nightly (copilot-instructions.md, After ready, and section 5b).
-2. Open fix PRs, all ready for review: #925, #1033, #1051, #1052. feat/vk-maintenance5-rgb5a1 can get its PR when the user asks; feat/vk-d24-copies only after #1033 merges (body ready in Work\feat-vk-d24-copies.md; rebase, Fix check, add Depends on #1033 to the body).
+2. Open fix PRs, all ready for review: #925, #1033, #1051, #1052. feat/vk-maintenance5-rgb5a1 can get its PR when the user asks; feat/vk-d24-copies only after #1033 merges (body ready in Work\feat-vk-d24-copies.md; rebase, Fix check, add Depends on #1033 to the body). #1033 and #1052 are not mergeable: they need a rebase onto current main (section 5, when the user asks; no review asked for it, so nothing was done to them).
 3. Any PR body missing the test PC CPU/RAM gets it at its next update.
 4. Launcher: on top of launcher-main 6887d57 (= upstream main); nothing pending.
 5. myfork/github-releases 1455dfc4 is local: push to github main (triggers the nightly with the new release flow) when the user says; the commit is verified (blobs equal to the reviewed Temp files).
@@ -126,6 +126,8 @@ Append-only (condensed once, 2026-11-15, user approved).
 290. 2026-11-29: audited, refactored and compacted all local rule and note files (user task): copilot-instructions.md 16546 to 16335 B (header line renamed, two header rules merged into shorter form, section 12 wording trims; section numbers 1, 2, 3, 4-10, 11 unchanged so every cross-reference stays valid), git-workflow.instructions.md 8627 B (verified faithful, unchanged), vulkan-dev.instructions.md 4208 B (verified faithful, unchanged), team-chat.instructions.md 2187 to 2019 B (removed the trailing PR-GUIDE pointer line, already covered by the frontmatter and section 4-10), PR-GUIDE.md 10291 B (verified faithful, unchanged), UPSTREAM.md 38275 to 37513 B (Paths table: the long C:\Julio\Agente row split into its named folders - LongshotLauncherJuego, backup - so the table lists every permanent path; State, Next, Repos, Branches and folders, Tools, Measurements, Access and secrets, Workflows, Conflict files, Decisions, Log, Fix check and chat posts untouched). All six files pure CRLF, no BOM, no tabs; cross-references and section headers verified; official repo files and Tooling untouched (git status clean). Backups in Temp (bck_*).
 
 291. 2026-11-29: corrects Log 290 (final sizes after the Log rotation to the last 5 entries 286-290 and the Paths table restoration - Tooling clone row, blob:none clone notes for the Longshot and LL-Upstream rows, LongshotLauncherJuego and backup rows): copilot-instructions.md 16539 B (original 16546 B; only the header line reworded shorter, every other line byte-identical), git-workflow.instructions.md 8627 B (unchanged), vulkan-dev.instructions.md 4208 B (unchanged), team-chat.instructions.md 2185 B (unchanged content, one blank line removed), PR-GUIDE.md 10291 B (unchanged), UPSTREAM.md 34278 B (original 38275 B; the difference is the rotated-out Log entries 280-285 and the Paths table rows split from the long C:\Julio\Agente row). All six files pure CRLF, no BOM, no tabs; append-only sections (Log 286-290, Fix check, Pending, Sent chat posts) verified byte-identical to the pre-edit backup; State, Repos, Tools, Measurements, Access and secrets, Workflows, Conflict files and Decisions verified line-identical; official repo files and Tooling untouched (git status clean). Backups in Temp (bck_*).
+
+292. 2026-11-30: reviewed the four open PRs and their maintainer reviews (user task): #925 HumanBean requested changes - the description did not follow the current template, the code is correct; restructured Work\body-925.md to the template (## Summary, **Still to test:** None, ### Ready for review with the 5 template boxes ticked, a line saying the numbers still hold: the bug is still present on the current main and the measured scene never reaches the sparse path), the checker passes, the PR description updated and a comment posted answering the review. #1033 has no review; #1051 and #1052 are approved by TrashPanda, nothing to fix. #1033 and #1052 are not mergeable (rebase onto current main): recorded in State, Next; section 5, when the user asks.
 
 ## Fix check
 Only the latest dated check stays here (rule: copilot-instructions.md, Start here, Dated entries).

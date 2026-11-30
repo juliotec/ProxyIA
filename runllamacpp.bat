@@ -38,7 +38,7 @@ echo Iniciando Qwen3.8-27B en RX 9070 XT (ROCm) - Puerto interno 1235...
 echo Carpeta BAT : %BAT_DIR%
 echo Binario     : %LLAMA_DIR%
 echo Modelo      : %MODEL_PATH%
-echo Contexto    : 73728 tokens (72K), KV q8_0, MTP draft max 6)
+echo Contexto    : 73728 tokens (72K), KV q8_0, MTP draft max 6
 echo Endpoint    : http://localhost:1234/v1 (Proxy 69K-^>45K + #fast + Reasoning 1024)
 echo Log         : %LOG_FILE%
 echo.

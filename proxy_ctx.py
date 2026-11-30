@@ -17,7 +17,7 @@ FAST_SKIP_CHARS = 185000    # Debajo de 185k chars (~51k tok reales) evita llama
 PROGRESS_PATH = r"C:\Julio\Agente\progreso.md"
 
 PROXY_PORT = 1234           # Puerto local donde escucha el proxy (127.0.0.1:PROXY_PORT)
-MAX_TOOL_CHARS = 18000      # Tope normal de caracteres por salida de herramienta en el historial
+MAX_TOOL_CHARS = 25000      # Tope normal de caracteres por salida de herramienta en el historial
 TRIM_PRUNE_MID = 10000      # Primer recorte de emergencia por mensaje si se pasa MAX_PROMPT_TOKENS
 TRIM_PRUNE_HARD = 3500      # Segundo recorte extremo por mensaje si aun no cabe en VRAM
 MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de progreso.md al inyectar estado
@@ -81,6 +81,8 @@ STATE = {
     "repeat_count": 0,
     "consec_reads": 0,
     "fast_mode": False,
+    "fast_budget": None,
+    "fast_effort": None,
     "prev_est_tok": 0,
     "prev_msg_cnt": 0,
     "recent_reads": [],
@@ -247,7 +249,7 @@ def is_real_user_msg(msg: dict) -> bool:
     txt = extract_text(msg.get("content")).lstrip()
     if not txt:
         return False
-    if txt.startswith("<system_reminder>") or txt.startswith("<environment_info>"):
+    if txt.startswith("<system_reminder>") or txt.startswith("<environment_info>") or txt.startswith("Here is the first message of the conversation:"):
         return False
     return True
 
@@ -292,16 +294,20 @@ def read_active_progress(max_chars: int = MAX_PROGRESS_CHARS) -> str:
 
 
 
-# Comando rapido al inicio del prompt:
-#   #fast -> Apaga <think> (0 tokens de razonamiento) y aplica temp=0.15, top_p=0.8, presence_penalty=0.0, max_tokens=4096
-RE_FAST_CMD = re.compile(r"(?:^|\n|>)\s*#fast(?:[\s:\-\t\r\n]+|$)", re.I)
+# Comandos rapidos de razonamiento al vuelo:
+#   #fast / #fast-<otro>              -> Apaga <think> (0 tokens) y aplica temp=0.15, top_p=0.8, max_tokens=4096
+#   #fast-none/low/medium/high/xhigh   -> Delega esfuerzo nativo a llama-server (reasoning_effort)
+#   #fast-N (ej. #fast-200)            -> Limita <think> a N tokens con temp=0.35, top_p=0.9, max_tokens=8192
+EFFORT_LEVELS = {"none", "low", "medium", "high", "xhigh"}
+RE_FAST_CMD = re.compile(r"(?:^|(?<=[\s>:]))#fast(?:-([^\s:\-\t\r\n]+))?(?:[\s:\-\t\r\n]+|$)", re.I)
 
 
-def apply_thinking_switch(messages: list) -> bool:
-    """Detecta #fast en el ultimo mensaje real del usuario y mantiene el estado en toda la orden."""
+def apply_thinking_switch(messages: list) -> tuple:
+    """Devuelve (think_on, budget_override, effort_override)."""
     if not messages:
-        return True
+        return True, None, None
 
+    last_role = messages[-1].get("role", "")
     last_user_idx = -1
     for i in range(len(messages) - 1, -1, -1):
         if is_real_user_msg(messages[i]):
@@ -311,30 +317,39 @@ def apply_thinking_switch(messages: list) -> bool:
     if last_user_idx == -1:
         with STATE_LOCK:
             STATE["fast_mode"] = False
-        return True
+            STATE["fast_budget"] = None; STATE["fast_effort"] = None
+        return True, None, None
 
     target = dict(messages[last_user_idx])
     txt = extract_text(target.get("content"))
     m_fast = RE_FAST_CMD.search(txt)
 
     with STATE_LOCK:
-        STATE["fast_mode"] = bool(m_fast)
+        if m_fast:
+            STATE["fast_mode"] = True
+            arg = (m_fast.group(1) or "").lower()
+            if arg.isdigit(): STATE["fast_effort"] = None; STATE["fast_budget"] = int(arg)
+            elif arg in EFFORT_LEVELS: STATE["fast_effort"] = arg; STATE["fast_budget"] = None
+            else: STATE["fast_effort"] = "none"; STATE["fast_budget"] = 0
+        elif last_role != "tool":
+            STATE["fast_mode"] = False
+            STATE["fast_budget"] = None; STATE["fast_effort"] = None
+        budget = STATE["fast_budget"]; effort = STATE["fast_effort"]
+        think_on = False if (budget == 0 or effort == "none") else True
 
-    if not m_fast:
-        return True
+    if m_fast:
+        if isinstance(target.get("content"), str):
+            target["content"] = RE_FAST_CMD.sub(" ", target["content"], count=1).strip()
+        elif isinstance(target.get("content"), list):
+            parts = [dict(part) if isinstance(part, dict) else part for part in target["content"]]
+            for part in parts:
+                if isinstance(part, dict) and isinstance(part.get("text"), str) and RE_FAST_CMD.search(part["text"]):
+                    part["text"] = RE_FAST_CMD.sub(" ", part["text"], count=1).strip()
+                    break
+            target["content"] = parts
+        messages[last_user_idx] = target
 
-    if isinstance(target.get("content"), str):
-        target["content"] = RE_FAST_CMD.sub(" ", target["content"], count=1).strip()
-    elif isinstance(target.get("content"), list):
-        parts = [dict(part) if isinstance(part, dict) else part for part in target["content"]]
-        for part in parts:
-            if isinstance(part, dict) and isinstance(part.get("text"), str) and RE_FAST_CMD.search(part["text"]):
-                part["text"] = RE_FAST_CMD.sub(" ", part["text"], count=1).strip()
-                break
-        target["content"] = parts
-
-    messages[last_user_idx] = target
-    return False
+    return think_on, budget, effort
 
 
 def inspect_incoming(messages: list, tools: list = None, req_params: dict = None, tools_filter_info: tuple = (0, 0)) -> dict:
@@ -418,7 +433,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["last_user_hash"] = user_digest
             STATE["order_num"] += 1
             STATE["step_num"] = 0
-            STATE["recent_sigs"] = []
+            STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
             STATE["repeat_count"] = 0
             STATE["consec_reads"] = 0; STATE["recent_reads"] = []
             label = f"[ORDEN #{STATE['order_num']}]"
@@ -734,21 +749,38 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             body["tool_choice"] = "auto"
 
                 if is_chat:
-                    think_on = apply_thinking_switch(body.get("messages") or [])
+                    think_on, fast_budget, fast_effort = apply_thinking_switch(body.get("messages") or [])
                     ctk = body.get("chat_template_kwargs")
                     if not isinstance(ctk, dict):
                         ctk = {}
                     ctk["enable_thinking"] = think_on
                     body["chat_template_kwargs"] = ctk
-                    if not think_on:
+                    if fast_budget == 0:
+                        body["thinking_budget_tokens"] = 0
+                        body["reasoning_effort"] = "none"
                         body["temperature"] = FAST_TEMP
                         body["top_p"] = FAST_TOP_P
                         body["presence_penalty"] = FAST_PRES_PENALTY
                         body["max_tokens"] = FAST_MAX_TOKENS
+                        think_tag = "FAST-0"
+                    elif fast_effort in EFFORT_LEVELS:
+                        body["reasoning_effort"] = fast_effort
+                        cur_max = body.get("max_tokens")
+                        if not isinstance(cur_max, int) or cur_max <= 0 or cur_max > MAX_GEN_TOKENS:
+                            body["max_tokens"] = MAX_GEN_TOKENS
+                        think_tag = f"EFFORT-{fast_effort.upper()}"
+                    elif isinstance(fast_budget, int) and fast_budget > 0:
+                        body["thinking_budget_tokens"] = fast_budget
+                        body["temperature"] = 0.35
+                        body["top_p"] = 0.9
+                        body["presence_penalty"] = FAST_PRES_PENALTY
+                        body["max_tokens"] = 8192
+                        think_tag = f"FAST-{fast_budget}"
                     else:
                         cur_max = body.get("max_tokens")
                         if not isinstance(cur_max, int) or cur_max <= 0 or cur_max > MAX_GEN_TOKENS:
                             body["max_tokens"] = MAX_GEN_TOKENS
+                        think_tag = "DEEP"
                     is_stream = bool(body.get("stream", False))
                     if is_stream:
                         stream_opts = body.get("stream_options")
@@ -756,7 +788,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             stream_opts = {}
                         stream_opts["include_usage"] = True
                         body["stream_options"] = stream_opts
-                    think_tag = "DEEP" if think_on else "FAST"
                     req_params = {
                         "temp": body.get("temperature", "def"),
                         "top_p": body.get("top_p", "def"),

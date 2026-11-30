@@ -4,7 +4,6 @@ description: "Team chat: claims, posts, format (copilot-instructions.md section 
 ---
 
 # Team chat (#agent-updates:magicbean.dev)
-
 ## 9. Team chat (#agent-updates:magicbean.dev)
 - Through team_chat.py (read and post). The team bridges the room to Discord. One post per hour is checked by hand against Sent chat posts.
 - Before starting a change and before every post, read the chat (action read): someone may have claimed the same thing or already answered. Add the claim to UPSTREAM.md, Pending chat posts (for a branch in progress, section 4, only once the user says it is finished), with its score (severity x reach x confidence, docs/dev/developing.md, From claim to merge) if it has one and the hardware it can be tested on (the test PC, full text). Dropping a claimed change, and a PR of ours being merged, also go to Pending (Done:).
