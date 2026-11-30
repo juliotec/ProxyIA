@@ -78,6 +78,8 @@ STATE = {
     "step_num": 0,
     "recent_sigs": [],
     "repeat_count": 0,
+    "warn_loop": False,
+    "warned_this_order": False,
     "fast_mode": False,
     "fast_budget": None,
     "fast_effort": None,
@@ -252,32 +254,38 @@ def is_real_user_msg(msg: dict) -> bool:
     return True
 
 
-def inject_hint_into_last_user(messages: list, hint: str) -> None:
+def inject_hint_into_last_user(messages: list, hint: str, prefer_last_tool: bool = False) -> None:
     if not hint or not messages:
         return
-    for i in range(len(messages) - 1, -1, -1):
-        if is_real_user_msg(messages[i]):
-            m = dict(messages[i])
-            content = m.get("content")
-            if isinstance(content, str):
-                if hint not in content:
-                    m["content"] = content + "\n\n" + hint
-                    messages[i] = m
-            elif isinstance(content, list):
-                parts = [dict(part) if isinstance(part, dict) else part for part in content]
-                attached = False
-                for part in reversed(parts):
-                    if isinstance(part, dict) and isinstance(part.get("text"), str):
-                        if hint not in part["text"]:
-                            part["text"] = part["text"] + "\n\n" + hint
-                        attached = True
-                        break
-                if not attached:
-                    parts.append({"type": "text", "text": hint})
-                m["content"] = parts
-                messages[i] = m
-            break
-
+    target_idx = -1
+    if prefer_last_tool and messages[-1].get("role") == "tool":
+        target_idx = len(messages) - 1
+    else:
+        for i in range(len(messages) - 1, -1, -1):
+            if is_real_user_msg(messages[i]):
+                target_idx = i
+                break
+    if target_idx == -1:
+        return
+    m = dict(messages[target_idx])
+    content = m.get("content")
+    if isinstance(content, str):
+        if hint not in content:
+            m["content"] = content + "\n\n" + hint
+            messages[target_idx] = m
+    elif isinstance(content, list):
+        parts = [dict(part) if isinstance(part, dict) else part for part in content]
+        attached = False
+        for part in reversed(parts):
+            if isinstance(part, dict) and isinstance(part.get("text"), str):
+                if hint not in part["text"]:
+                    part["text"] = part["text"] + "\n\n" + hint
+                attached = True
+                break
+        if not attached:
+            parts.append({"type": "text", "text": hint})
+        m["content"] = parts
+        messages[target_idx] = m
 
 def read_active_progress(max_chars: int = MAX_PROGRESS_CHARS) -> str:
     try:
@@ -419,6 +427,8 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
         if STATE.pop("force_break_loop", False):
             runtime_hints.append("[AVISO CRITICO DEL PROXY: Acabas de repetir una llamada o ciclo de lectura/herramienta (incluso cambiando numeros de archivo o rangos). PROHIBIDO repetirlo: usa la informacion que ya tienes en pantalla y responde o avanza al siguiente paso ahora. NO escribas bloques <tool_call>, <function=...> ni XML de funciones: las herramientas estan deshabilitadas en este turno. Responde con texto plano unicamente, sin llamadas a funciones.]")
             block_tools = True
+        elif STATE.pop("warn_loop", False):
+            runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir exactamente la misma llamada. NO la vuelvas a ejecutar: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
         cur_est = (role_chars['sys'] + role_chars['user'] + role_chars['asst'] + role_chars['tool']) // 3
         cur_msgs = len(non_sys)
         dropped_hist = (STATE.get("prev_est_tok", 0) - cur_est > RESCUE_DROP_TOK) and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= RESCUE_DROP_MSGS)
@@ -432,7 +442,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["order_num"] += 1
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
-            STATE["repeat_count"] = 0
+            STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False
             STATE["recent_reads"] = []; STATE["recent_read_outs"] = []
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
@@ -476,6 +486,9 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                 ("completed with exit code " in low and "completed with exit code 0" not in low)
                 or "traceback (most recent call last):" in low
                 or "unicodeencodeerror:" in low
+                or bool(re.search(r"\bexit code:\s*[1-9]\d*", low))
+                or low.startswith("fatal:")
+                or "\nfatal:" in low
             )
             status_tag = "ERR" if is_err else "OK"
             trigger_info = f'PrevTool({t_name}={status_tag}, {len(last_txt)}c): "{compact_snippet(last_txt, 200)}"'
@@ -495,7 +508,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                 if len(r_hist) > READ_HIST_LEN:
                     del r_hist[0]
                 out_clean = last_txt.strip()
-                out_sig = hashlib.sha1(out_clean.encode("utf-8", errors="ignore")).hexdigest() if len(out_clean) > 40 else ""
+                out_sig = hashlib.sha1(out_clean.encode("utf-8", errors="ignore")).hexdigest() if len(out_clean) > 150 else ""
                 o_hist = STATE.setdefault("recent_read_outs", [])
                 is_dup_out = bool(out_sig and out_sig in o_hist)
                 if out_sig:
@@ -503,8 +516,12 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                     if len(o_hist) > READ_HIST_LEN:
                         del o_hist[0]
                 if is_dup_read or is_dup_out:
-                    runtime_hints.append(f"[AVISO ANTI-LOOP PROXY: Ya leiste este mismo archivo/rango o recibiste exactamente la misma salida en esta orden. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
-                    block_tools = True
+                    if not STATE.get("warned_this_order"):
+                        STATE["warned_this_order"] = True
+                        runtime_hints.append("[AVISO DEL PROXY: Ya leiste exactamente este mismo archivo/rango o recibiste la misma salida en esta orden. NO repitas la lectura: usa los datos que ya tienes o cambia de estrategia ahora mismo.]")
+                    else:
+                        runtime_hints.append("[AVISO ANTI-LOOP PROXY: Insististe en repetir la misma lectura. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
+                        block_tools = True
             elif not is_read and not os.path.isfile(PROGRESS_PATH):
                 if re.search(r"\b(?:git|forge\.py|clang\+\+|glslang|gh_dispatch)\b", real_args, re.I):
                     runtime_hints.append(f"[RECORDATORIO PROXY: Vas a ejecutar comandos de trabajo y aun no existe {PROGRESS_PATH}. Crealo en este paso antes de continuar.]")
@@ -512,7 +529,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     injected_chars = 0
     if runtime_hints:
         joined_hints = "\n\n".join(runtime_hints)
-        inject_hint_into_last_user(messages, joined_hints)
+        inject_hint_into_last_user(messages, joined_hints, prefer_last_tool=not dropped_hist)
         injected_chars = len(joined_hints) + 2
 
     tools_chars = get_tools_chars(tools)
@@ -702,6 +719,9 @@ def check_loop(sig_raw: str, prev_err: bool = False) -> str:
             STATE["repeat_count"] += 1
             threshold = LOOP_EXACT_THRESH if is_exact else LOOP_SIMILAR_THRESH
             if STATE["repeat_count"] < threshold:
+                if is_exact and STATE["repeat_count"] == 1 and not STATE.get("warned_this_order"):
+                    STATE["warn_loop"] = True
+                    STATE["warned_this_order"] = True
                 return ""
             return f" [ALERTA LOOP x{STATE['repeat_count'] + 1}]"
         STATE["repeat_count"] = 0
