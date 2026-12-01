@@ -1,0 +1,49 @@
+######### Reinicia proxy en powershell
+
+Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like '*proxy_ctx.py*' } | ForEach-Object { taskkill /PID $_.ParentProcessId /T /F >$null 2>&1; Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }; Start-Process "cmd.exe" -ArgumentList '/c "C:\Julio\Desarrollo\iniciar_proxy.bat"'
+
+
+######### Tabla comparativa final (completa con mediciones de VRAM/RAM)
+
+-c	    Contexto / Config  VRAM dedicada / Excedida en RAM	Velocidad real en agente (Prompt / Gen)
+65536	64K (8 / 8)	       15.165 GB / +1.627 GB en RAM	    293.1 t/s prompt (266.1–340.8) / 31.5 t/s gen (20.5–44.4 t/s)
+73728	72K (8 / 4)	       15.157 GB / +1.432 GB en RAM	    306.8 t/s prompt (256.1–363.3) / 25.9 t/s gen (17.9–41.9 t/s)
+73728	72K (8 / 8)	       15.147 GB / +2.005 GB en RAM	    1121.6 t/s prompt (571.8–1222.5) / 39.3 t/s gen (29.4–53.7 t/s)
+81920	80K (8 / 8)	       15.199 GB / +2.313 GB en RAM	    288.2 t/s prompt / 29.0 t/s gen (21.8–39.8 t/s)
+90112	88K (8 / 8)	       15.161 GB / +2.712 GB en RAM	    348 t/s prompt / 14.2–17.9 t/s gen
+
+######### REVISAR MEMORIA EXTENDIDA
+
+$p = (Get-Process llama-server -ErrorAction SilentlyContinue).Id; if ($p) { (Get-Counter "\GPU Process Memory(pid_${p}_*)\Dedicated Usage","\GPU Process Memory(pid_${p}_*)\Shared Usage" -ErrorAction SilentlyContinue).CounterSamples | ForEach-Object { "{0}: {1:N3} GB" -f ($_.Path -replace '.*\\',''), ($_.CookedValue/1GB) } } else { "No corriendo" }
+
+######### PROMPT DE TEST
+
+Solo lectura, no modifiques ni borres ningun archivo: usa un script Python en Temp para inspeccionar y resumir con detalle la estructura y las 150 primeras lineas de gpu/vk/vk_main.cpp y gpu/vk/vk_texture.cpp
+
+######### PROMPT PARA VERIFICAR RAMAS SI SIGUEN VALIDAS
+
+feat/vk-d24-fallback
+feat/vk-d24-readback
+feat/vk-d24-copies
+feat/vk-d24-depth-bias
+
+Como arquitecto Vulkan, audita a fondo las ramas que liste anteriormente frente a su base actual `github/longshot-main` (no sincronices ni hagas rebase contra `origin/main` en este turno): verifica si el bug o capacidad sigue pendiente y válido en `gpu/vk` o si ya es innecesario/obsoleto, y si requiere ajuste o corrección técnica aplícalo directamente en la rama.
+
+######### PROMPT BUSCAR BUGS O FEATS EN VULKAN
+
+Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda de todo el código en `gpu/vk` sobre `github/longshot-main` (no sincronices ni hagas rebase contra `origin/main` en este turno, y no modifiques el repositorio; solo reporta hallazgos): encuentra cualquier bug crítico real que exista, ordenado por severidad, indicando archivo, función y la causa exacta de cada uno.
+
+######### PROMPT PARA ARREGLAR LOS MD
+
+Si aun se puede Audita, refactoriza y mejora libremente todos nuestros archivos de reglas, guías y notas (y crea o separa nuevos .md locales si lo consideras mejor) como tú consideres más limpio, claro y efectivo, dejándolos lo más pequeños, compactos y bien organizados posible según cómo tú los lees para reducir el consumo de tokens al mínimo sin perder nada de contexto. ÚNICA EXCEPCIÓN: PROHIBIDO modificar, mover o tocar los archivos oficiales del repositorio o de Tooling que no son nuestros (AGENTS.md, CONTRIBUTING.md, RELEASING.md, docs/, .claude/skills y el repo Tooling).
+
+#########
+
+retoma progreso.md y descarta feat/vk-d24-copies segun las secciones 5 y 6
+
+
+
+
+
+
+

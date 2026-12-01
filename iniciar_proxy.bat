@@ -22,4 +22,5 @@ echo Cierra esta ventana o ejecuta el comando de reinicio sin tocar llama-server
 echo.
 
 "%PYTHON_EXE%" -I -u -X utf8 "%PROXY_SCRIPT%"
-pause
+if errorlevel 1 pause
+

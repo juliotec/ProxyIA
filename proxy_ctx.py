@@ -80,6 +80,7 @@ STATE = {
     "repeat_count": 0,
     "warn_loop": False,
     "warned_this_order": False,
+    "prog_reminded": False,
     "fast_mode": False,
     "fast_budget": None,
     "fast_effort": None,
@@ -442,7 +443,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["order_num"] += 1
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
-            STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False
+            STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False; STATE["prog_reminded"] = False
             STATE["recent_reads"] = []; STATE["recent_read_outs"] = []
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
@@ -522,9 +523,10 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                     else:
                         runtime_hints.append("[AVISO ANTI-LOOP PROXY: Insististe en repetir la misma lectura. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
                         block_tools = True
-            elif not is_read and not os.path.isfile(PROGRESS_PATH):
-                if re.search(r"\b(?:git|forge\.py|clang\+\+|glslang|gh_dispatch)\b", real_args, re.I):
-                    runtime_hints.append(f"[RECORDATORIO PROXY: Vas a ejecutar comandos de trabajo y aun no existe {PROGRESS_PATH}. Crealo en este paso antes de continuar.]")
+            elif not os.path.isfile(PROGRESS_PATH) and STATE["step_num"] >= 3 and not STATE.get("fast_mode"):
+                if not STATE.get("prog_reminded"):
+                    STATE["prog_reminded"] = True
+                    runtime_hints.append(f"[RECORDATORIO PROXY: Llevas varios pasos en esta tarea y aun no existe {PROGRESS_PATH}. Crealo si vas a modificar archivos o ejecutar comandos de trabajo.]")
 
     injected_chars = 0
     if runtime_hints:
