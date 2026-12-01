@@ -4,7 +4,7 @@
 - No PR until the user asks. One branch = one change, freshly rebased onto the latest longshot-main after the Fix check (rebase procedure: .github\instructions\git-workflow.instructions.md, sections 5/5b).
 - No PR and no forge-fork push while the chat claim is still pending.
 - A change the game runs has run in the game before its PR opens (its area, your GPU, driver and OS): `forge.py pr create --tested-in-game "..."`; `--force` only when the person you work for asks; if you can't run the game, say so and ask - never open it untested.
-- Pre-push checks: `mise run lint` and `mise run test` pass (a failure that also fails on main is named in the PR).
+- Pre-push checks: the branch's tests (run with `Tools\Python\python.exe`, section 7) and `scripts/check_pr_description.py` pass (ignore `mise`, section 1; a failure that also fails on main is named in the PR).
 
 ## Security (no exceptions)
 - Zero game files, keys or anything made from them in commits, PRs, comments or chat: no .nup/romfs/exefs/.nso/.nca/.nsp/.xci/.nsz/.xcz, title keys, builder work folders and stores, longshot_romfs.idx, work/, the dev folder (bases, packs, runtimes), longshot.exe, longshot_vk.dll or other build output, run profiles (perf/Tracy captures), frame dumps, the game folder's cache/.
@@ -26,7 +26,7 @@
 
 ## Checklist
 - Every box ticked before ready, none left with only a reason; settle every box yourself from the diff, the checks and the runs.
-- ### Ready for review: all five boxes - one topic on current main with a Conventional Commit title; tested on my own PC in the game as Testing says; `mise run test` passes, naming any failure that also fails on main; measured against main or Measurements says why not; no game files, build output or hand-edited generated files, third_party untouched, nothing GPL-incompatible.
+- ### Ready for review: all five boxes - one topic on current main with a Conventional Commit title; tested on my own PC in the game as Testing says; the branch's tests pass (run with `Tools\Python\python.exe`, ignore `mise`), naming any failure that also fails on main; measured against main or Measurements says why not; no game files, build output or hand-edited generated files, third_party untouched, nothing GPL-incompatible.
 - ### When it applies: keep and tick only the boxes that apply - a fix: a game-free test that fails on main and passes here; a switch added or changed: it ships at the default the measurements chose, with its row in gpu/vk/switches.def; a check under tests/ that reads changed source is updated, not weakened; MKWVK_API_VERSION bumped (if MkwVkHost or MkwVkRenderer in gpu/vk/vk_api.h changed); the SPIR-V headers regenerated (if a shader changed); host code builds on Windows (llvm-mingw) and Linux, with UTF-8 paths (only once it was built on both); screenshots of the same spot on main and here (for a change that shows on screen); docs updated; AI assistance recorded with Assisted-by: / Co-Authored-By: trailers; add any other box that forge.py pr status hints at, if it applies.
 - ### Ready to merge: ticked during review - everything in Still to test has run, its results in Tested; Tier 1 hardware it can affect is tested; approved in review, every comment answered; CI passes on the head, on current main measured again or a comment says why the numbers still hold.
 - For each measured game run add a file under docs/tested/ (named with the public handle); none without a game run.
