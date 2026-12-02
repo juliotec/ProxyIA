@@ -78,34 +78,8 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100% de las líneas (de la línea 1 hasta la última, sin omitir ninguna) de todos los archivos en `gpu/vk/eden/shader_recompiler/frontend/` (`ir/`, `maxwell/` y `ampere/`) sobre `play`. Trata `play` como una base de código única e indivisible: prohíbo ejecutar `git log`, `git diff`, `git branch` o comparar contra `longshot-main` o ramas individuales; analiza únicamente el código final completo tal cual está. Ve guardando todos los hallazgos en `C:\Julio\Agente\Temp\findings_b6.md` conforme los encuentres para que sobrevivan a cualquier compactación. Encuentra cualquier problema real que exista en el código —bugs críticos y no críticos, fallos de rendimiento o cuellos de botella de CPU/GPU, sincronización, memoria, fugas, errores de arquitectura o mala estructura que afecte mantenibilidad o velocidad—, priorizando los que afecten a GPUs AMD RDNA 4 pero también sobre el resto de GPUs (AMD RDNA 3, RDNA 2, RDNA 1, NVIDIA e Intel), ordenado por severidad e indicando archivo, función, línea y la causa exacta de cada uno.
 
-#########
+######### PROMPT ejemplo de crear fix de los bloques
 
-Informe final — Auditoría de gpu/vk (bugs críticos)
-Alcance: fuente actual, solo estática (sin git/diffs), prioridad RDNA 4 (GFX12), cubriendo RDNA 3/2/1, NVIDIA e Intel. longshot.exe verificado no corriendo.
-Resultado: no se encontraron bugs críticos
-Tras leer por completo los ~262 ficheros fuente de gpu/vk con foco en el código numérico, de índices y GPU-specific, no hay ningún bug crítico real que reportar. El código es muy maduro y comentado; los tres candidatos que llegaron a plantearse quedaron resueltos como diseño intencional (abajo).
-Cobertura auditada (todo limpio)
-Área	Ficheros
-Sync/submit	vk_replay.cpp (timeline semaphore + fence por slot, submit_or_retry OOM, device lost)
-Texturas	vk_texture.cpp (level/layer, sparse)
-RDNA 4 / coopmat	vk_coopmat.cpp, mma_layout.h, eden/emit_spirv_warp.cpp, vk_shader.cpp (pinning de subgroup), device_policy.h — probe de layout de lanes en startup + self-test vs CPU, fallback a shuffle
-Framegen	vk_framegen.cpp (2024) — pacing, present-ahead, HUD
-Memoria	vk_memory.cpp (7799), vk_vma.cpp (891), page_table_census.h, mem_account.h, mem_check.h
-Draw	vk_draw.cpp draw() 9443-10380 + helpers (quads, indirect, mesh, rebase)
-Shaders/programas	vk_shader.cpp, vk_main.cpp (pinning), vk_progcache.cpp (1790)
-Temporal	vk_temporal.cpp (2002)
-DLSS	vk_dlss.cpp (2380) + dlss_math.h
-FSR	vk_fsr4.cpp (1702), vk_fsr3.cpp (982), vk_fsr3_inputs.cpp (437), vk_fsr3fi.cpp (1283), fsr4_models.cpp (711)
-Otros motores	vk_xess.cpp (637), vk_dlssg.cpp (978), vk_reactive.cpp (303) + shaders/reactive_mask.comp
-Programas/carga	vk_programs.cpp (835) — workers, cache, module ids, life
-Transferencias	vk_xfer.cpp (547) — copy buffer↔texture, t2t, clear
-Decodificación	texdecode/astc.cpp (559) — ASTC LDR 2D
-ReShade	reshade/fx_runtime.cpp (899)
-Menú GPU	gpu/vk/menu/*.cpp (38 módulos) — capas finas, sin órdenes Vulkan crudas
-Candidatos examinados y descartados (no son bugs)
-1. invalidate_mapped / flush_mapped_checked (vk_vma.cpp:710-724) — son wrappers finos de vmaInvalidateAllocation/vmaFlushAllocation con chequeo de tamaño; correcto.
-2. Hint ring de DLSS FG (vk_dlss.cpp:2240-2251) — el buffer se crea una vez, se pone a 0 con vkCmdFillBuffer antes de que NGX escriba, y no_interp solo alimenta el contador de telemetría g.no_interp. Peor caso byte 0 → "interpolar" (default). Correcto.
-3. Rechazo parcial dlss_fg_frames (vk_dlss.cpp:2265-2276, llamador vk_framegen.cpp:1942-1970) — devuelve 0 vía skip(FG_SKIP_REFUSED), pone fg_barrier si k>1, y el llamador ve set->made == 0 y regenera TODOS los frames. El set nunca se usa parcial. Correcto.
-Nota sobre generaciones de GPU
-No hay un bug que localizar en una generación concreta. Los puntos donde el código se ramifica por arquitectura (coopmat/MMA en RDNA 4, pinning de subgroup a 32 lanes, RX_VK_BATCH desactivado en RDNA 4 discrete y GCN, fallback de ASTC→RGBA8 en AMD) están protegidos con probe en startup, self-test contra CPU y fallback documentado, de modo que un mismatch de layout o de capacidad degrada a una vía segura en vez de corromper memoria o índices.
-Conclusión: la auditoría no detecta bugs críticos en gpu/vk; el código en las áreas de riesgo (sincronización, memoria, índices de draw, layouts de warp/MMA, decodificación de texturas) es correcto y defensivo.
+- vk_main.cpp [baja] swapchain_create (~1492-1508): si vkCreateSemaphore falla, se destruyen los semaphores y el swapchain, pero las vistas de imagen (swap_views) ya creadas en esa iteracion no se destruyen aqui; el escape depende del teardown global. Fuga temporal limitada a la ruta de error.
+
+Verifica este hallazgo en el código y crea su fix y PR usando las políticas que ya tenemos.
