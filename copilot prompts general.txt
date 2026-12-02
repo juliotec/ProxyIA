@@ -2,6 +2,9 @@
 
 Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like '*proxy_ctx.py*' } | ForEach-Object { taskkill /PID $_.ParentProcessId /T /F >$null 2>&1; Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }; Start-Process "cmd.exe" -ArgumentList '/c "C:\Julio\Desarrollo\iniciar_proxy.bat"'
 
+######### Resume el proxy.log para enviar a la IA
+
+$raw = Get-Content "C:\Julio\Desarrollo\proxy.log" -Raw; $clean = [regex]::Replace($raw, '(?ms)^\[[^\]]+\] \[ORDEN #\d+(?: \| PASO #\d+)?\] \[THINK-FULL[^\r\n]*\r?\n.*?^<<< \[END-THINK\]\r?\n?', ''); $clean = [regex]::Replace($clean, '(?m)^\[[^\]]+\] \[ORDEN #\d+(?: \| PASO #\d+)?\] \[SYS-CHECK:[^\r\n]*\r?\n?', ''); if ($clean.Length -gt 1500000) { $clean = $clean.Substring($clean.Length - 1500000) }; [IO.File]::WriteAllText("C:\Julio\Desarrollo\proxy_resumen.log", $clean, [Text.UTF8Encoding]::new($false))
 
 ######### Tabla comparativa final (completa con mediciones de VRAM/RAM)
 
@@ -31,19 +34,10 @@ Como arquitecto Vulkan, audita a fondo las ramas que liste anteriormente frente 
 
 ######### PROMPT BUSCAR BUGS O FEATS EN VULKAN
 
-Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda de todo el código en `gpu/vk` sobre `github/longshot-main` (no sincronices ni hagas rebase contra `origin/main` en este turno, y no modifiques el repositorio; solo reporta hallazgos): encuentra cualquier bug crítico real que exista, ordenado por severidad, indicando archivo, función y la causa exacta de cada uno.
+Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda de todo el código en `gpu/vk` sobre `play`. Trata `play` como una base de código única e indivisible: prohíbo ejecutar `git log`, `git diff`, `git branch` o comparar contra `longshot-main` o ramas individuales; analiza únicamente el código final completo tal cual está. Encuentra cualquier bug crítico real que exista, priorizando los que afecten a GPUs AMD RDNA 4 sin ignorar el resto (AMD RDNA 3, RDNA 2, RDNA 1, NVIDIA e Intel), ordenado por severidad e indicando archivo, función y la causa exacta de cada uno.
 
 ######### PROMPT PARA ARREGLAR LOS MD
 
 Si aun se puede Audita, refactoriza y mejora libremente todos nuestros archivos de reglas, guías y notas (y crea o separa nuevos .md locales si lo consideras mejor) como tú consideres más limpio, claro y efectivo, dejándolos lo más pequeños, compactos y bien organizados posible según cómo tú los lees para reducir el consumo de tokens al mínimo sin perder nada de contexto. ÚNICA EXCEPCIÓN: PROHIBIDO modificar, mover o tocar los archivos oficiales del repositorio o de Tooling que no son nuestros (AGENTS.md, CONTRIBUTING.md, RELEASING.md, docs/, .claude/skills y el repo Tooling).
 
-#########
-
-retoma progreso.md y descarta feat/vk-d24-copies segun las secciones 5 y 6
-
-
-
-
-
-
-
+######### PROMT TEMPORALES
