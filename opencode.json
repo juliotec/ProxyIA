@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "https://opencode.ai/config.json",
   "model": "local-rocm/qwen3.8-27b",
   "small_model": "local-rocm/qwen3.8-27b",
@@ -51,10 +51,10 @@
   },
   "agent": {
     "build": {
-      "maxSteps": 500
+      "maxSteps": 2000
     },
     "general": {
-      "maxSteps": 500
+      "maxSteps": 2000
     }
   }
 }
