@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TARGET = "http://127.0.0.1:1235"
 MAX_PROMPT_TOKENS = 69000   # Dispara limpieza antes de tocar los 73,728 de la 9070 XT
 KEEP_TARGET_TOKENS = 45000  # Conserva tus instructiones completas + historial reciente con amplio margen
-MAX_GEN_TOKENS = 32768      # Evita bucles gigantes de escritura que llenen los 73,728 tokens
+MAX_GEN_TOKENS = 22528      # Evita bucles gigantes de escritura que llenen los 73,728 tokens
 FAST_SKIP_CHARS = 185000    # Debajo de 185k chars (~51k tok reales) evita llamadas HTTP previas de tokenizado
 PROGRESS_PATH = r"C:\Julio\Agente\progreso.md"
 
