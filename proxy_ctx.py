@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import json
 import os
 import re
@@ -839,7 +839,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             _cleaned_msgs.append(_msg_t)
                         elif _r_t == "tool":
                             if _valid_tc_ids and (not _msg_t.get("tool_call_id") or _msg_t.get("tool_call_id") in _valid_tc_ids):
-                                trim_msg_content(_msg_t, MAX_TOOL_CHARS)
+                                if trim_msg_content(_msg_t, MAX_TOOL_CHARS) and _msg_t is body["messages"][-1]:
+                                    _tmp = [_msg_t]; inject_hint_into_last_user(_tmp, "[AVISO DEL PROXY: Tu lectura anterior excedio el limite de lineas/caracteres permitido en copilot-instructions.md (seccion 11) y fue recortada. Relee la parte faltante en rangos mas pequenos y respeta estrictamente la politica de lectura acotada.]", prefer_last_tool=True); _msg_t = _tmp[0]
                                 _cleaned_msgs.append(_msg_t)
                         else:
                             _valid_tc_ids = set()
