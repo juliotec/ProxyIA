@@ -28,7 +28,7 @@ echo Log      : %LOG_FILE%
 echo.
 
 cd /d "%LLAMA_DIR%"
-"%LLAMA_DIR%\llama-server.exe" -m "%MODEL_PATH%" --alias qwen3.8-27b -t 8 -ngl 99 -lm none -c 73728 -b 1024 -ub 512 -fa on -ctk q8_0 -ctv q8_0 -np 1 --spec-type draft-mtp --spec-draft-n-max 6 --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.05 --presence-penalty 0.0 --repeat-penalty 1.00 --jinja --reasoning-format deepseek --reasoning-budget 1024 --no-reasoning-preserve --cache-ram 0 --log-file "%LOG_FILE%" --port 1235
+"%LLAMA_DIR%\llama-server.exe" -m "%MODEL_PATH%" --alias qwen3.8-27b -t 8 -ngl 99 -lm none -c 73728 -b 1024 -ub 512 -fa on -ctk q8_0 -ctv q8_0 -np 1 --spec-type draft-mtp --spec-draft-n-max 6 --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.05 --presence-penalty 0.0 --repeat-penalty 1.00 --jinja --reasoning-format deepseek --reasoning-budget 1024 --no-reasoning-preserve --cache-ram 0 --log-file "%LOG_FILE%" --port 1235 -fit off
 
 echo.
 echo llama-server detenido. VRAM liberada.
