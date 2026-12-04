@@ -8,12 +8,15 @@ $raw = Get-Content "C:\Julio\Desarrollo\proxy.log" -Raw; $clean = [regex]::Repla
 
 ######### Tabla comparativa final (completa con mediciones de VRAM/RAM)
 
--c	    Contexto / Config  VRAM dedicada / Excedida en RAM	Velocidad real en agente (Prompt / Gen)
-65536	64K (8 / 8)	       15.165 GB / +1.627 GB en RAM	    293.1 t/s prompt (266.1–340.8) / 31.5 t/s gen (20.5–44.4 t/s)
-73728	72K (8 / 4)	       15.157 GB / +1.432 GB en RAM	    306.8 t/s prompt (256.1–363.3) / 25.9 t/s gen (17.9–41.9 t/s)
-73728	72K (8 / 8)	       15.147 GB / +2.005 GB en RAM	    1121.6 t/s prompt (571.8–1222.5) / 39.3 t/s gen (29.4–53.7 t/s)
-81920	80K (8 / 8)	       15.199 GB / +2.313 GB en RAM	    288.2 t/s prompt / 29.0 t/s gen (21.8–39.8 t/s)
-90112	88K (8 / 8)	       15.161 GB / +2.712 GB en RAM	    348 t/s prompt / 14.2–17.9 t/s gen
+-c	    Modelo / Config                       VRAM dedicada / Excedida en RAM	Velocidad real en agente (Prompt / Gen)
+65536	Qwen3.8 64K (8 / 8)	                  15.165 GB / +1.627 GB en RAM	    293.1 t/s prompt (266.1–340.8) / 31.5 t/s gen (20.5–44.4 t/s)
+73728	Qwen3.8 72K (8 / 4)	                  15.157 GB / +1.432 GB en RAM	    306.8 t/s prompt (256.1–363.3) / 25.9 t/s gen (17.9–41.9 t/s)
+73728	Qwen3.8 72K (8 / 8)	                  15.147 GB / +2.005 GB en RAM	    1121.6 t/s prompt (571.8–1222.5) / 39.3 t/s gen (29.4–53.7 t/s)
+73728	Qwen3.8 72K (8 / 8) + -fit off        15.229 GB / +1.069 GB en RAM	    1134.8 t/s prompt (536.5–1308.6) / 62.6 t/s gen (45.0–85.6 t/s)
+73728	Inkling-2-Mini 72K (8 / 8) + -fit off 14.779 GB / +0.607 GB en RAM	    1039.2 t/s prompt (404.9–1550.3) / 73.4 t/s gen (69.9–81.5 t/s)
+81920	Qwen3.8 80K (8 / 8)	                  15.199 GB / +2.313 GB en RAM	    288.2 t/s prompt / 29.0 t/s gen (21.8–39.8 t/s)
+90112	Qwen3.8 88K (8 / 8)	                  15.161 GB / +2.712 GB en RAM	    348 t/s prompt / 14.2–17.9 t/s gen
+
 
 ######### REVISAR MEMORIA EXTENDIDA
 
@@ -84,6 +87,11 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-- vk_main.cpp [baja] swapchain_create (~1492-1508): si vkCreateSemaphore falla, se destruyen los semaphores y el swapchain, pero las vistas de imagen (swap_views) ya creadas en esa iteracion no se destruyen aqui; el escape depende del teardown global. Fuga temporal limitada a la ruta de error.
+OpControlBarrier con MakeAvailable | MakeVisible (SPIR-V invalido)
+- Archivo: `gpu/vk/eden/shader_recompiler/backend/spirv/emit_spirv_warp.cpp`
+- Funciones: lambda `barrier()` en dos helpers de matriz (lineas 755-760 y 1152-1157)
+- Causa: `ctx.OpControlBarrier(subgroup_scope, subgroup_scope, AcquireRelease | WorkgroupMemory | MakeAvailable | MakeVisible)`. La especificacion SPIR-V exige que los Memory Semantics de `OpControlBarrier` sean exactamente uno de Acquire, Release o SeqCst, mas opcionalmente bits de alcance de memoria (WorkgroupMemory, CrossScope). `MakeAvailable`/`MakeVisible` no son bits validos para `OpControlBarrier` (son de `OpMemoryBarrier` y atomicos). Validadores estrictos (y algunos drivers) rechazan el modulo; RADV/Mesa lo toleran hoy, pero es un bug latente de validacion.
+- Impacto: shaders con warp_shared (wmma16/software matrix helpers) pueden fallar en validacion estricta o en drivers futuros.
+
 
 Verifica este hallazgo en el código y, si es válido, crea su fix o feat según corresponda y prepara su PR siguiendo nuestras políticas.
