@@ -82,4 +82,4 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 - vk_main.cpp [baja] swapchain_create (~1492-1508): si vkCreateSemaphore falla, se destruyen los semaphores y el swapchain, pero las vistas de imagen (swap_views) ya creadas en esa iteracion no se destruyen aqui; el escape depende del teardown global. Fuga temporal limitada a la ruta de error.
 
-Verifica este hallazgo en el código y crea su fix y PR usando las políticas que ya tenemos.
+Verifica este hallazgo en el código y, si es válido, crea su fix o feat según corresponda y prepara su PR siguiendo nuestras políticas.
