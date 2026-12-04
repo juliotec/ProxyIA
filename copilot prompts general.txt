@@ -19,6 +19,10 @@ $raw = Get-Content "C:\Julio\Desarrollo\proxy.log" -Raw; $clean = [regex]::Repla
 
 $p = (Get-Process llama-server -ErrorAction SilentlyContinue).Id; if ($p) { (Get-Counter "\GPU Process Memory(pid_${p}_*)\Dedicated Usage","\GPU Process Memory(pid_${p}_*)\Shared Usage" -ErrorAction SilentlyContinue).CounterSamples | ForEach-Object { "{0}: {1:N3} GB" -f ($_.Path -replace '.*\\',''), ($_.CookedValue/1GB) } } else { "No corriendo" }
 
+######### OBTENER LOS MODELOS COMPATIBLES DE LOS ULTIMOS 30 DIAS
+
+$limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "https://huggingface.co/api/models?author=unsloth&filter=gguf&sort=createdAt&direction=-1&limit=50") | Where-Object { $_.createdAt -ge $limite -and $_.id -notmatch "0\.8B|1B|2B|3B|4B|7B|8B|9B|14B|70B|72B|122B|177B|235B|480B|594B" } | Select-Object id, createdAt
+
 ######### PROMPT DE TEST
 
 Solo lectura, no modifiques ni borres ningun archivo: usa un script Python en Temp para inspeccionar y resumir con detalle la estructura y las 150 primeras lineas de gpu/vk/vk_main.cpp y gpu/vk/vk_texture.cpp
