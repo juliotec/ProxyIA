@@ -8,12 +8,6 @@ Prioridad: AMD RDNA 4 (cubriendo RDNA 3/2/1, NVIDIA, Intel).
 
 ## ALTOS
 
-### A1. OpControlBarrier con MakeAvailable | MakeVisible (SPIR-V invalido)
-- Archivo: `gpu/vk/eden/shader_recompiler/backend/spirv/emit_spirv_warp.cpp`
-- Funciones: lambda `barrier()` en dos helpers de matriz (lineas 755-760 y 1152-1157)
-- Causa: `ctx.OpControlBarrier(subgroup_scope, subgroup_scope, AcquireRelease | WorkgroupMemory | MakeAvailable | MakeVisible)`. La especificacion SPIR-V exige que los Memory Semantics de `OpControlBarrier` sean exactamente uno de Acquire, Release o SeqCst, mas opcionalmente bits de alcance de memoria (WorkgroupMemory, CrossScope). `MakeAvailable`/`MakeVisible` no son bits validos para `OpControlBarrier` (son de `OpMemoryBarrier` y atomicos). Validadores estrictos (y algunos drivers) rechazan el modulo; RADV/Mesa lo toleran hoy, pero es un bug latente de validacion.
-- Impacto: shaders con warp_shared (wmma16/software matrix helpers) pueden fallar en validacion estricta o en drivers futuros.
-
 ### A2. DemoteToHelper: la condicion del branch es `ctx.true_value` (constante)
 - Archivo: `gpu/vk/eden/shader_recompiler/backend/spirv/emit_spirv_control_flow.cpp`
 - Funcion: `EmitDemoteToHelperInvocation` (linea 20)

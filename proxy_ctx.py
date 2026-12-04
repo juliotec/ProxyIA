@@ -21,8 +21,6 @@ MAX_TOOL_CHARS = 25000      # Tope normal de caracteres por salida de herramient
 TRIM_PRUNE_MID = 10000      # Primer recorte de emergencia por mensaje si se pasa MAX_PROMPT_TOKENS
 TRIM_PRUNE_HARD = 3500      # Segundo recorte extremo por mensaje si aun no cabe en VRAM
 MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de progreso.md al inyectar estado
-RESCUE_DROP_TOK = 6000      # Caida minima de tokens estimados para detectar compactacion del IDE
-RESCUE_DROP_MSGS = 1        # Caida minima de mensajes no-sistema para disparar [PROXY-RESCUE]
 READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
 SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
 EXACT_SIG_HIST_LEN = 4      # Ventana de firmas exactas para detectar repeticiones identicas
@@ -77,16 +75,20 @@ STATE = {
     "last_user_hash": "",
     "step_num": 0,
     "recent_sigs": [],
+    "recent_exact_sigs": [],
     "repeat_count": 0,
     "warn_loop": False,
+    "force_break_loop": False,
     "warned_this_order": False,
     "prog_reminded": False,
     "fast_mode": False,
     "fast_budget": None,
     "fast_effort": None,
-    "prev_est_tok": 0,
     "prev_msg_cnt": 0,
+    "just_pruned": False,
+    "saw_compaction_req": False,
     "recent_reads": [],
+    "recent_read_outs": [],
 }
 
 
@@ -172,7 +174,6 @@ def extract_text(content) -> str:
     return str(content) if content is not None else ""
 
 
-
 def filter_tools_schema(tools) -> tuple:
     """Filtra esquemas prohibidos y devuelve (tools_filtradas, total_original, chars_ahorrados)."""
     if not isinstance(tools, list) or not tools:
@@ -250,7 +251,7 @@ def is_real_user_msg(msg: dict) -> bool:
     txt = extract_text(msg.get("content")).lstrip()
     if not txt:
         return False
-    if txt.startswith("<system_reminder>") or txt.startswith("<environment_info>") or txt.startswith("Here is the first message of the conversation:"):
+    if txt.startswith("<system_reminder>") or txt.startswith("<environment_info>"):
         return False
     return True
 
@@ -298,7 +299,6 @@ def read_active_progress(max_chars: int = MAX_PROGRESS_CHARS) -> str:
     except Exception:
         pass
     return ""
-
 
 
 # Comandos rapidos de razonamiento al vuelo:
@@ -399,13 +399,12 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     sys_digest = hashlib.sha1(sys_joined.encode("utf-8", errors="ignore")).hexdigest()
     sys_snap = SYS_CACHE
     if sys_digest != sys_snap["hash"]:
-        sys_snap = {
+        SYS_CACHE.update({
             "hash": sys_digest,
             "has_copilot": ("Copilot Instructions" in sys_joined) or ("UPSTREAM.md" in sys_joined),
             "md": sorted(set(RE_MD.findall(sys_joined))),
             "code": sorted(set(RE_CODE.findall(sys_joined))),
-        }
-        globals()["SYS_CACHE"] = sys_snap
+        })
 
     non_sys_joined = "\n".join(non_sys_texts)
     has_copilot = sys_snap["has_copilot"] or ("Copilot Instructions" in non_sys_joined) or ("UPSTREAM.md" in non_sys_joined)
@@ -430,9 +429,15 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             block_tools = True
         elif STATE.pop("warn_loop", False):
             runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir exactamente la misma llamada. NO la vuelvas a ejecutar: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
-        cur_est = (role_chars['sys'] + role_chars['user'] + role_chars['asst'] + role_chars['tool']) // 3
         cur_msgs = len(non_sys)
-        dropped_hist = (STATE.get("prev_est_tok", 0) - cur_est > RESCUE_DROP_TOK) and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= RESCUE_DROP_MSGS)
+        is_compaction_turn = (not tools) and STATE.get("prev_msg_cnt", 0) >= 6 and (role_counts["asst"] > 0 or role_counts["tool"] > 0)
+        was_comp = bool(STATE.pop("saw_compaction_req", False) and tools and cur_msgs <= 4)
+        was_pruned = bool(STATE.pop("just_pruned", False))
+        if (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0:
+            STATE["prev_msg_cnt"] = 0
+        dropped_hist = (not was_pruned) and (was_comp or (STATE.get("prev_msg_cnt", 0) >= 6 and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= 2) and cur_msgs >= 2))
+        if is_compaction_turn:
+            STATE["saw_compaction_req"] = True
         if dropped_hist:
             prog_now = read_active_progress()
             if prog_now:
@@ -444,7 +449,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
             STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False; STATE["prog_reminded"] = False
-            STATE["recent_reads"] = []; STATE["recent_read_outs"] = []
+            STATE["recent_reads"] = []; STATE["recent_read_outs"] = []; STATE["saw_compaction_req"] = False
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
         else:
@@ -538,7 +543,6 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     orig_schemas, saved_schema_chars = tools_filter_info
 
     with STATE_LOCK:
-        STATE["prev_est_tok"] = (role_chars['sys'] + role_chars['user'] + role_chars['asst'] + role_chars['tool']) // 3
         STATE["prev_msg_cnt"] = len(non_sys)
     return {
         "label": label,
@@ -695,6 +699,8 @@ def prune_if_needed(messages: list, tools: list = None, approx_chars: int = None
         f"Eliminados: {dropped_msgs} msgs + {dropped_orphan_tools} orphan_tools | "
         f"ExtremeTrim: {extreme_trimmed} | ProgresoDiscoAnclado: {prog_tag}"
     )
+    with STATE_LOCK:
+        STATE["just_pruned"] = True
     log_line(prune_msg)
     return result, final_tokens, (total, final_tokens)
 
@@ -827,10 +833,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         if isinstance(_m, dict) and _m.get("role") == "assistant":
                             _m.pop("reasoning_content", None)
                             _m.pop("reasoning", None)
-                if "messages" in body and isinstance(body["messages"], list):
+                    _last_asst_i = max((i for i, m in enumerate(body["messages"]) if isinstance(m, dict) and m.get("role") == "assistant"), default=-1)
                     _cleaned_msgs = []
                     _valid_tc_ids = set()
-                    for _msg_t in body["messages"]:
+                    _trim_warned = False
+                    for _idx_t, _msg_t in enumerate(body["messages"]):
                         if not isinstance(_msg_t, dict):
                             continue
                         _r_t = _msg_t.get("role")
@@ -839,7 +846,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             _cleaned_msgs.append(_msg_t)
                         elif _r_t == "tool":
                             if _valid_tc_ids and (not _msg_t.get("tool_call_id") or _msg_t.get("tool_call_id") in _valid_tc_ids):
-                                if trim_msg_content(_msg_t, MAX_TOOL_CHARS) and _msg_t is body["messages"][-1]:
+                                if trim_msg_content(_msg_t, MAX_TOOL_CHARS) and _idx_t > _last_asst_i and not _trim_warned:
+                                    _trim_warned = True
                                     _tmp = [_msg_t]; inject_hint_into_last_user(_tmp, "[AVISO DEL PROXY: Tu lectura anterior excedio el limite de lineas/caracteres permitido en copilot-instructions.md (seccion 11) y fue recortada. Relee la parte faltante en rangos mas pequenos y respeta estrictamente la politica de lectura acotada.]", prefer_last_tool=True); _msg_t = _tmp[0]
                                 _cleaned_msgs.append(_msg_t)
                         else:

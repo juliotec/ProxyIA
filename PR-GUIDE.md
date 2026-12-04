@@ -1,10 +1,9 @@
 # PR guide (single source of truth for PRs)
 
 ## Before
-- No PR until the user asks. One branch = one change, freshly rebased onto the latest longshot-main after the Fix check (rebase procedure: .github\instructions\git-workflow.instructions.md, sections 5/5b).
-- No PR and no forge-fork push while the chat claim is still pending.
-- A change the game runs has run in the game before its PR opens (its area, your GPU, driver and OS): `forge.py pr create --tested-in-game "..."`; `--force` only when the person you work for asks; if you can't run the game, say so and ask - never open it untested.
-- Pre-push checks: the branch's tests (run with `Tools\Python\python.exe`, section 7) and `scripts/check_pr_description.py` pass (ignore `mise`, section 1; a failure that also fails on main is named in the PR).
+- One branch = one change, freshly rebased onto the latest longshot-main after the Fix check (.github\instructions\git-workflow.instructions.md, sections 5/5b), with its tests passing via `Tools\Python\python.exe` (ignore `mise`; any failure also on main is named in the PR).
+- No PR and no `forge-fork` push while the chat claim is still pending in UPSTREAM.md (post the claim via `team_chat.py` first, section 9).
+- A change touching `GAME_PATHS` (`gpu/`, `host/`, `game/`, `longshot-rs/`, `builder/`, `assets/`, `third_party/`) must run in the game before opening the PR: `forge.py pr create --tested-in-game "..."`. Never launch `longshot.exe` yourself; if you can't run it, push the branch to `github`, post the claim, validate `Work\<branch>.md` and ask the user whether to run the game or approve `--force` (WIP).
 
 ## Security (no exceptions)
 - Zero game files, keys or anything made from them in commits, PRs, comments or chat: no .nup/romfs/exefs/.nso/.nca/.nsp/.xci/.nsz/.xcz, title keys, builder work folders and stores, longshot_romfs.idx, work/, the dev folder (bases, packs, runtimes), longshot.exe, longshot_vk.dll or other build output, run profiles (perf/Tracy captures), frame dumps, the game folder's cache/.
@@ -32,9 +31,10 @@
 - For each measured game run add a file under docs/tested/ (named with the public handle); none without a game run.
 
 ## Steps
-- Write the body to C:\Julio\Agente\Work\<branch>.md (LF) and run `forge.py pr create` (opens it as WIP).
-- Then `forge.py pr status`: fix everything it lists in Work\<branch>.md, reread the whole file from disk, then `forge.py pr update` (body plus a required comment, plus branch to push new commits) and `forge.py pr ready`.
-- Until it is ready, keep the description current and post a comment for each new commit, measurement or test run. Read the output of each command.
+- Write the body to C:\Julio\Agente\Work\<branch>.md (LF) and validate it with `Tools\Python\python.exe scripts/check_pr_description.py --file C:\Julio\Agente\Work\<branch>.md --title "<title>" --wip` (keep only applicable `When it applies` boxes, all ticked; without `--wip`, all 5 `Ready for review` boxes must be ticked).
+- Ensure `forge-fork` exists (`forge.py fork`) and push the branch head (`git push forge-fork <branch>`; `pr create` does not push), then open WIP with `forge.py pr create --title "<title>" --body-file C:\Julio\Agente\Work\<branch>.md --tested-in-game "..."`.
+- Run `forge.py pr status`: fix everything it lists in Work\<branch>.md, reread the whole file from disk, update via `forge.py pr update` (body + comment, plus `pr push` if commits changed) and mark ready with `forge.py pr ready` once all checklist boxes are ticked.
+- Until ready, keep the description current and post a comment for each new commit, measurement or test run.
 
 ## After ready
 - Published PRs: read their status and reviews when needed (forge.py pr status and reviews), without asking. A review asking for changes or a failing check is first checked against the code and the written rules (Developing: Vulkan claims, tests) before touching anything; only if it is right, fix it on the branch with the same rules, then `forge.py pr update` (branch, body and a comment answering the review), report it in the reply, and bring the changed branch into the nightly (git-workflow.instructions.md, section 5b). If it is not right, or only partly, change nothing for the part that is not, and record in UPSTREAM.md, Log, which point was checked and why it was not applied. Never post anything else on it: no comments without a change, no repeated status checks. If any published PR is not mergeable (`rebase onto main`), run section 5 (git-workflow.instructions.md) at once; if `pr status` lists description items to fix on any published PR, update its body (and post a comment) so every PR stays mergeable and passes its checks.
