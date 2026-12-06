@@ -87,7 +87,42 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-- Archivo: `gpu/vk/eden/shader_recompiler/backend/spirv/emit_spirv_context_get_set.cpp` y `spirv_emit_context.h`
-- Causa: nombre de miembro con typo ("render_are" en vez de "render_area"). Solo naming; no afecta comportamiento.
 
-Verifica este hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra la rama sin crear PR ni publicar en el chat; si es un falso positivo, descártalo y regístralo como tal.
+
+Verifica este hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra la rama sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
+
+
+######### PROMPT ejemplo de crear fix de los bloques
+
+vk_main.cpp
+1 [baja] swapchain_create (~1492-1508): si vkCreateSemaphore falla, se destruyen los semaphores y el swapchain, pero las vistas de imagen (swap_views) ya creadas en esa iteracion no se destruyen aqui; el escape depende del teardown global. Fuga temporal limitada a la ruta de error.
+2 [baja] prepare watchdog (1611-1747): la logica de limite 300s/600s con "risky" (falla AMD recuperada) depende de que prepare_progress_log actualice last_log_ms cada 10s; si un paso se queda sin logear y sin mover conteo, el watchdog se apoya en moved_ms. Verificado que PrepareSeen se lee bajo prepare_seen_mu.
+
+vk_framegen.cpp
+
+3 [baja] framegen_scale (1306-1430): cada vez que cambia el tamaño de la ventana (dw/dh) o el lado wide, se toma dev.present_mu + device_wait_idle_locked() (1375-1377, 1398-1400, 1342-1344): un resize del juego espera el idle completo de todos los queues en el camino del present. Es intencional (recrear imagenes mientras el GPU no las usa) pero es un punto de latencia en resize/ultrawide.
+4 [baja] framegen_hdr (1453-1457) y record_crt (703-707): mismo patron de device_wait_idle_locked bajo present_mu al cambiar dw/dh: latencia puntual en resize.
+
+vk_fsr4.cpp
+
+5 [baja] prepare_frame (1608-1632): si vkBeginCommandBuffer/record/evaluate/vkEndCommandBuffer falla, el destructor de PrepareFrame hace vkDestroyCommandPool con el cmd aun en estado recording (o en vuelo si vkQueueSubmit2 fallo): violacion de la spec (pool con cmd buffer in use). Solo en camino de error.
+6 [baja] fsr4_prepare_shaders (1662-1666): espera jobs.running==0 SIN timeout (a diferencia de tune::close() que espera 10 s): un job de unroll atascado en el driver bloquea la preparacion para siempre.
+
+vk_fsr3.cpp
+
+7 [baja] make_pipeline (272-315): on a failure after the set layout / pipeline layout are made (shader module 299, pipeline 307-313) the two handles in p stay set and are never destroyed; prepare() stops on g.ok=false and the layouts leak. Error path only (a GPU that passes supported() but fails a pipeline build).
+8 [baja] make_samplers (317-327): if the linear sampler fails (326) the point sampler (323) leaks. Error path only.
+
+vk_fsr3_inputs.cpp
+
+9 [baja] make_pipeline (156-200): en la ruta de error, s.set (168) y s.layout (172) se crean y NUNCA se destruyen: si falla vkCreatePipelineLayout (172), el modulo (180), el pipeline (185) o el sampler (195), s.set y s.layout quedan fijados y fugados (s.tried=true impide reintentar; el pipeline SÍ se destruye en 197, pero no set/layout). Mismo patron que vk_fsr3.cpp make_pipeline (solo ruta de error).
+
+vk_reactive.cpp
+
+10 [baja] make_pipeline (134-152 aprox, ruta de error): si vkCreatePipelineLayout (149) o vkCreateComputePipelines falla, s.set (145) y s.layout (149) quedan fijados y fugados; s.tried=true impide reintentar. Mismo patron que vk_fsr3/vk_fsr3_inputs/vk_fsr3fi (solo ruta de error).
+
+vk_antilag.cpp
+
+11 [baja] antilag_input (183-206) / antilag_present (151-181): tras stage() (llamada al driver SIN a.mu) se hace --in_flight y on() de nuevo bajo a.mu; si en ese hueco la fila cambio a off, need_off se fija, pero take_off exige in_flight==0: si entre el decremento y take_off otro hilo entra en stage() e incrementa in_flight, el Off queda pendiente hasta el siguiente frame (documentado: los On no adelantan al Off; un frame de retraso en el Off, no perdida).
+
+Verifica estos 11 hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
