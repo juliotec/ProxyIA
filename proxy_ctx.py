@@ -435,7 +435,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
         was_pruned = bool(STATE.pop("just_pruned", False))
         if (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0:
             STATE["prev_msg_cnt"] = 0
-        dropped_hist = (not was_pruned) and (was_comp or (STATE.get("prev_msg_cnt", 0) >= 6 and (STATE.get("prev_msg_cnt", 0) - cur_msgs >= 2) and cur_msgs >= 2))
+        dropped_hist = (not was_pruned) and was_comp
         if is_compaction_turn:
             STATE["saw_compaction_req"] = True
         if dropped_hist:

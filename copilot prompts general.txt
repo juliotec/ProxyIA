@@ -87,11 +87,7 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-OpImageSparseRead emite el opcode OpImageSparseTexelsResident (copy-paste)
-- Archivo: `gpu/vk/sirit/src/instructions/image.cpp`
-- Funcion: `Module::OpImageSparseRead` (lineas 160-166)
-- Causa: emite `OpId{spv::Op::OpImageSparseTexelsResident, result_type}` (linea 164) en vez de `OpId{spv::Op::OpImageSparseRead, result_type}`; el bloque anterior (OpImageSparseTexelsResident, lineas 154-158) se copio y el opcode no se cambio. El resto (Reserve, image, coordinate, image_operands, operands) corresponde a OpImageSparseRead.
-- Impacto: cuando un shader usa la variante sparse de OpImageRead (EmitImageRead en emit_spirv_image.cpp:868, via el helper Emit cuando existe GetSparseFromOp), se emite OpImageSparseTexelsResident con (image, coordinate, [operands]) en vez de OpImageSparseRead. OpImageSparseTexelsResident espera un solo operando (resident_code) y devuelve bool; los operandos extra desalinean el modulo (word count inconsistente con el opcode) y la lectura de texel sparse devuelve el codigo de residencia en vez del texel. Solo afecta a shaders con texturas sparse (raro en la practica), pero es un bug real en el camino de la funcion.
+- Archivo: `gpu/vk/eden/shader_recompiler/backend/spirv/emit_spirv_context_get_set.cpp` y `spirv_emit_context.h`
+- Causa: nombre de miembro con typo ("render_are" en vez de "render_area"). Solo naming; no afecta comportamiento.
 
-
-Verifica este hallazgo en el código y, si es válido, crea su fix o feat según corresponda y prepara su PR siguiendo nuestras políticas.
+Verifica este hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra la rama sin crear PR ni publicar en el chat; si es un falso positivo, descártalo y regístralo como tal.
