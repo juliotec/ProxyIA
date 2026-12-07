@@ -21,6 +21,11 @@ MAX_TOOL_CHARS = 25000      # Tope normal de caracteres por salida de herramient
 TRIM_PRUNE_MID = 10000      # Primer recorte de emergencia por mensaje si se pasa MAX_PROMPT_TOKENS
 TRIM_PRUNE_HARD = 3500      # Segundo recorte extremo por mensaje si aun no cabe en VRAM
 MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de progreso.md al inyectar estado
+RESCUE_MIN_PREV_MSGS = 6    # Minimo de mensajes previos antes de detectar compactacion IDE
+RESCUE_DROP_MSGS = 4        # Caida minima de mensajes para disparar rescate post-compactacion
+RESCUE_MIN_CUR_MSGS = 1     # Minimo de mensajes restantes tras compactacion (soporta 1 mensaje)
+PROG_REMIND_STEP = 3       # Paso a partir del cual se recuerda crear progreso.md si falta
+DUP_OUT_MIN_CHARS = 150    # Longitud minima de salida para detectar lecturas duplicadas
 READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
 SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
 EXACT_SIG_HIST_LEN = 4      # Ventana de firmas exactas para detectar repeticiones identicas
@@ -86,7 +91,6 @@ STATE = {
     "fast_effort": None,
     "prev_msg_cnt": 0,
     "just_pruned": False,
-    "saw_compaction_req": False,
     "recent_reads": [],
     "recent_read_outs": [],
 }
@@ -430,14 +434,10 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
         elif STATE.pop("warn_loop", False):
             runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir exactamente la misma llamada. NO la vuelvas a ejecutar: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
         cur_msgs = len(non_sys)
-        is_compaction_turn = (not tools) and STATE.get("prev_msg_cnt", 0) >= 6 and (role_counts["asst"] > 0 or role_counts["tool"] > 0)
-        was_comp = bool(STATE.pop("saw_compaction_req", False) and tools and cur_msgs <= 4)
+        is_title_req = (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0
+        prev_cnt = STATE.get("prev_msg_cnt", 0)
         was_pruned = bool(STATE.pop("just_pruned", False))
-        if (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0:
-            STATE["prev_msg_cnt"] = 0
-        dropped_hist = (not was_pruned) and was_comp
-        if is_compaction_turn:
-            STATE["saw_compaction_req"] = True
+        dropped_hist = (not was_pruned) and (not is_title_req) and prev_cnt >= RESCUE_MIN_PREV_MSGS and (prev_cnt - cur_msgs >= RESCUE_DROP_MSGS) and cur_msgs >= RESCUE_MIN_CUR_MSGS
         if dropped_hist:
             prog_now = read_active_progress()
             if prog_now:
@@ -449,7 +449,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
             STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False; STATE["prog_reminded"] = False
-            STATE["recent_reads"] = []; STATE["recent_read_outs"] = []; STATE["saw_compaction_req"] = False
+            STATE["recent_reads"] = []; STATE["recent_read_outs"] = []; STATE["just_pruned"] = False
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
         else:
@@ -514,7 +514,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                 if len(r_hist) > READ_HIST_LEN:
                     del r_hist[0]
                 out_clean = last_txt.strip()
-                out_sig = hashlib.sha1(out_clean.encode("utf-8", errors="ignore")).hexdigest() if len(out_clean) > 150 else ""
+                out_sig = hashlib.sha1(out_clean.encode("utf-8", errors="ignore")).hexdigest() if len(out_clean) > DUP_OUT_MIN_CHARS else ""
                 o_hist = STATE.setdefault("recent_read_outs", [])
                 is_dup_out = bool(out_sig and out_sig in o_hist)
                 if out_sig:
@@ -528,7 +528,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                     else:
                         runtime_hints.append("[AVISO ANTI-LOOP PROXY: Insististe en repetir la misma lectura. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
                         block_tools = True
-            elif not os.path.isfile(PROGRESS_PATH) and STATE["step_num"] >= 3 and not STATE.get("fast_mode"):
+            elif not os.path.isfile(PROGRESS_PATH) and STATE["step_num"] >= PROG_REMIND_STEP and not STATE.get("fast_mode"):
                 if not STATE.get("prog_reminded"):
                     STATE["prog_reminded"] = True
                     runtime_hints.append(f"[RECORDATORIO PROXY: Llevas varios pasos en esta tarea y aun no existe {PROGRESS_PATH}. Crealo si vas a modificar archivos o ejecutar comandos de trabajo.]")
@@ -543,7 +543,8 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     orig_schemas, saved_schema_chars = tools_filter_info
 
     with STATE_LOCK:
-        STATE["prev_msg_cnt"] = len(non_sys)
+        if not is_title_req:
+            STATE["prev_msg_cnt"] = len(non_sys)
     return {
         "label": label,
         "has_copilot": has_copilot,

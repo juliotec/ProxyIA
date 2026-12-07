@@ -87,42 +87,76 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-
-
 Verifica este hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra la rama sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
-
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-vk_main.cpp
-1 [baja] swapchain_create (~1492-1508): si vkCreateSemaphore falla, se destruyen los semaphores y el swapchain, pero las vistas de imagen (swap_views) ya creadas en esa iteracion no se destruyen aqui; el escape depende del teardown global. Fuga temporal limitada a la ruta de error.
-2 [baja] prepare watchdog (1611-1747): la logica de limite 300s/600s con "risky" (falla AMD recuperada) depende de que prepare_progress_log actualice last_log_ms cada 10s; si un paso se queda sin logear y sin mover conteo, el watchdog se apoya en moved_ms. Verificado que PrepareSeen se lee bajo prepare_seen_mu.
+vk_draw.cpp
 
-vk_framegen.cpp
+1 [BAJO] mask_stabilize: vkCreateImageView sin comprobar (linea 9356)
+- Archivo: gpu/vk/vk_draw.cpp, funcion mask_stabilize (bloque tree-shadow mask, ~9280-9397)
+- Causa: el resultado de vkCreateImageView(dev.device, &vc, nullptr, &hist_view[i]) no se comprueba. Si falla, hist_view[i] conserva el handle anterior (ya entregado a mask_retire, que lo destruye a los 120 frames) y el dispatch usa un view destruido (use-after-free). Probabilidad baja (crear view casi nunca falla) pero es un use-after-free real.
+- Fix: comprobar VK_SUCCESS; si falla, hist_view[i]=VK_NULL_HANDLE y abortar el dispatch (o reintentar).
 
-3 [baja] framegen_scale (1306-1430): cada vez que cambia el tamaño de la ventana (dw/dh) o el lado wide, se toma dev.present_mu + device_wait_idle_locked() (1375-1377, 1398-1400, 1342-1344): un resize del juego espera el idle completo de todos los queues en el camino del present. Es intencional (recrear imagenes mientras el GPU no las usa) pero es un punto de latencia en resize/ultrawide.
-4 [baja] framegen_hdr (1453-1457) y record_crt (703-707): mismo patron de device_wait_idle_locked bajo present_mu al cambiar dw/dh: latencia puntual en resize.
+2 [BAJO] pipeline_cache_save: carrera en la toma de busy para force (linea 13776-13784)
+- Archivo: gpu/vk/vk_draw.cpp, funcion pipeline_cache_save(bool force)
+- Causa: cuando busy ya esta en true, el hilo force hace while (busy.load()) Sleep(1); busy = true;. Entre que el bucle ve busy==false y escribe busy=true, otro hilo puede hacer busy.exchange(true) y entrar a save() a la vez: dos save() concurrentes (fetch/doble escritura del mismo archivo). Ademas el spin con Sleep(1) en el cierre puede alargar el exit.
+- Fix: usar un mutex o un exchange atomoico tras el wait (mientras (busy.exchange(true)) Sleep(1);).
 
-vk_fsr4.cpp
+3 [BAJO] record_draw: gpu_read por draw en hot path (lineas 13386-13435)
+- Archivo: gpu/vk/vk_draw.cpp, funcion record_draw
+- Causa: con RX_VK_FLASH_RECORD, cada draw hace host->gpu_read de hasta 16*512 bytes de UBOs + args indirectos desde el replay thread. Es un diagnostico opt-in (solo con la env), pero si se deja puesta bloquea el replay thread en cada draw.
+- Nota: solo con la env RX_VK_FLASH_RECORD; impacto limitado.
 
-5 [baja] prepare_frame (1608-1632): si vkBeginCommandBuffer/record/evaluate/vkEndCommandBuffer falla, el destructor de PrepareFrame hace vkDestroyCommandPool con el cmd aun en estado recording (o en vuelo si vkQueueSubmit2 fallo): violacion de la spec (pool con cmd buffer in use). Solo en camino de error.
-6 [baja] fsr4_prepare_shaders (1662-1666): espera jobs.running==0 SIN timeout (a diferencia de tune::close() que espera 10 s): un job de unroll atascado en el driver bloquea la preparacion para siempre.
+vk_replay.cpp
 
-vk_fsr3.cpp
 
-7 [baja] make_pipeline (272-315): on a failure after the set layout / pipeline layout are made (shader module 299, pipeline 307-313) the two handles in p stay set and are never destroyed; prepare() stops on g.ok=false and the layouts leak. Error path only (a GPU that passes supported() but fails a pipeline build).
-8 [baja] make_samplers (317-327): if the linear sampler fails (326) the point sampler (323) leaks. Error path only.
+4 (MEDIO) - present_tagged: el hilo que presenta bloquea hasta RX_VK_FRAME_GATE_MS (1000 ms por defecto) esperando la senal del CPU
+- Archivo/funcion: gpu/vk/vk_replay.cpp, present_tagged, lineas 8496-8513.
+- Causa exacta: con RX_VK_ASYNC=1 (render thread) y RX_VK_PRESENT_AFTER_SIGNAL (on por defecto), el hilo que presenta hace
+  bh_signal_cv.wait_for(lk, after_ms, ...) con after_ms = max(RX_VK_FRAME_GATE_MS, RX_VK_HOLD_MS) = 1000 ms por defecto,
+  esperando a que el hilo principal senale el evento que la espera de su submit no cumple (bh_cpu_wait_open). Si la senal
+  llega tarde o no llega (bug del juego, frame largo, main thread bloqueado), el present se retiene hasta 1 s en el hilo de
+  presentacion: un frame se queda sin mostrar durante un segundo (o se suelta con el frame a medias, "let go after
+  RX_VK_FRAME_GATE_MS"). Es un tradeoff documentado (evita presentar frames a medias), pero el timeout por defecto de 1 s
+  es muy largo para un camino de presentacion; en RDNA 4 (y cualquier GPU) un present retenido 1 s se ve como un TDR-like
+  freeze para el usuario, aunque el device no se pierde.
+- Severidad: MEDIA (solo con RX_VK_ASYNC=1, que esta off por defecto; con RX_VK_ASYNC=0 no aplica).
 
-vk_fsr3_inputs.cpp
+5 (BAJO) - bh_cpu_value: std::unordered_map sin cota, crece con cada handle de evento distinto
+- Archivo/funcion: gpu/vk/vk_replay.cpp, bh_cpu_value (linea 8370), escrito en bh_signal_meets (8389) y consultado en
+  bh_note_waits (8381) / bh_cpu_wait_open (8401).
+- Causa exacta: cada nvnEventSignal distinto (handle de evento del juego) inserta una entrada que nunca se borra. En
+  practica el juego reutiliza un numero finito de handles de evento, asi que el crecimiento esta acotado por el juego;
+  pero no hay cota ni limpieza en el codigo: si un juego crea eventos nuevos sin fin (o si los handles cambian por
+  remap), el mapa crece sin limite. Tambien se recorre sin lock en bh_cpu_wait_open (llamada desde present_tagged bajo
+  submit_order_mu) mientras bh_signal_meets lo modifica bajo submit_order_mu: consistente, pero bh_note_waits (submit_q)
+  lo lee bajo submit_order_mu tambien - OK. Solo falta la cota.
+- Severidad: BAJO.
 
-9 [baja] make_pipeline (156-200): en la ruta de error, s.set (168) y s.layout (172) se crean y NUNCA se destruyen: si falla vkCreatePipelineLayout (172), el modulo (180), el pipeline (185) o el sampler (195), s.set y s.layout quedan fijados y fugados (s.tried=true impide reintentar; el pipeline SÍ se destruye en 197, pero no set/layout). Mismo patron que vk_fsr3.cpp make_pipeline (solo ruta de error).
+6 (BAJO) - bh_waits: anillo fijo de 256, las entradas se pisan con mas de 256 esperas abiertas
+- Archivo/funcion: gpu/vk/vk_replay.cpp, bh_note_waits, linea 8383: bh_waits[bh_waits_n++ % 256].
+- Causa exacta: si hay mas de 256 NOP_WAIT_EVENT abiertos (no cumplidos) entre submits, el anillo sobrescribe entradas
+  anteriores (incluidas las que todavia estaban open): bh_cpu_wait_open() deja de ver esas esperas y present_tagged no
+  espera por ellas. El comentario dice "the last 256 (~14 a frame)", asi que es una aproximacion documentada; con un juego
+  que acumule >256 esperas CPU-senalizadas a la vez, el presente se entrega sin esperar la senal (frame a medias).
+- Severidad: BAJO (solo RX_VK_ASYNC=1; el caso normal esta muy por debajo de 256).
 
-vk_reactive.cpp
+7 (BAJO) - held_tex_releases / held_prog_releases: vectores sin cota mientras blocked_n > 0
+- Archivo/funcion: gpu/vk/vk_replay.cpp, job loop del render thread (lineas 8196-8215) y texture_released_of /
+  program_released_locked (8531-8556).
+- Causa exacta: mientras una cola esta detenida (blocked_n > 0), cada release de textura/programa se apila en
+  held_tex_releases / held_prog_releases sin cota. Si el juego libera muchos recursos mientras la cola sigue detenida
+  (ej. un cargado largo con colas bloqueadas), los vectores crecen sin limite hasta que update_blocked los drena. En
+  practica el juego drena pronto (cada submit/present llama a update_blocked), pero no hay tope ni log de overflow.
+- Severidad: BAJO.
 
-10 [baja] make_pipeline (134-152 aprox, ruta de error): si vkCreatePipelineLayout (149) o vkCreateComputePipelines falla, s.set (145) y s.layout (149) quedan fijados y fugados; s.tried=true impide reintentar. Mismo patron que vk_fsr3/vk_fsr3_inputs/vk_fsr3fi (solo ruta de error).
+vk_texture.cpp
 
-vk_antilag.cpp
+8 [BAJO] upload_defer: el comentario del presupuesto no coincide con el valor por defecto (lineas 3680-3689)
+- Archivo/funcion: gpu/vk/vk_texture.cpp, upload_defer, lineas 3680-3689.
+- Causa exacta: el comentario (3680-3682) dice "RX_VK_UPLOAD_BUDGET_MS=<n>: the budget (40: only an area load's burst; at 8 the ground's streamed textures wait a frame...)" como si 40 fuera el valor por defecto, pero el codigo (3689) usa `getenv("RX_VK_UPLOAD_BUDGET_MS") ? atof(...) : 12.0`. El valor por defecto real es 12 ms (el comentario de 3688 lo confirma: "Limit NPC/prop ASTC upload stalls to 12 ms per frame"). Es solo un comentario desfasado (no hay bug de comportamiento), pero engana a quien ajuste el presupuesto: el texto describe el comportamiento de 40 ms (solo el burst de carga de area) mientras el comportamiento real a 12 ms es mas agresivo (mas ASTC se difiere un frame).
+- Fix: actualizar el comentario a 12 (o documentar los tres valores: 12 por defecto, 40, 8).
 
-11 [baja] antilag_input (183-206) / antilag_present (151-181): tras stage() (llamada al driver SIN a.mu) se hace --in_flight y on() de nuevo bajo a.mu; si en ese hueco la fila cambio a off, need_off se fija, pero take_off exige in_flight==0: si entre el decremento y take_off otro hilo entra en stage() e incrementa in_flight, el Off queda pendiente hasta el siguiente frame (documentado: los On no adelantan al Off; un frame de retraso en el Off, no perdida).
 
-Verifica estos 11 hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
+Verifica estos 8 hallazgos en el código y procede según nuestras políticas: si es válido, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
