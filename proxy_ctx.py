@@ -443,6 +443,8 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             if prog_now:
                 runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: NO vuelvas a leer archivos completos ni empieces desde cero. Continua desde el primer [ ] pendiente de {PROGRESS_PATH}:]\n" + prog_now)
                 log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: SI ({len(prog_now)}c)")
+            else:
+                log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: NO")
         if user_digest and user_digest != STATE.get("last_user_hash", "") and last_role != "tool":
             STATE["last_user_hash"] = user_digest
             STATE["order_num"] += 1
