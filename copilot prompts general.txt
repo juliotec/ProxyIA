@@ -51,16 +51,6 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda de todo el cód
 
 C:\Julio\Agente\Tools\Python\python.exe -c "import os; rows=[(sum(1 for _ in open(os.path.join(r,f),'rb')), os.path.relpath(os.path.join(r,f),r'C:\Julio\Agente\Longshot\gpu\vk')) for r,_,fs in os.walk(r'C:\Julio\Agente\Longshot\gpu\vk') for f in fs if not f.endswith('_spv.h')]; rows.sort(reverse=True); open(r'C:\Julio\Desarrollo\lista_vk.txt','w',encoding='utf-8').write('\n'.join(f'{n:6d} | {p}' for n,p in rows)); print(f'Total archivos (sin _spv.h): {len(rows)} | Total lineas: {sum(n for n,_ in rows)}')"
 
-######### Distribución exacta de los 431 archivos entre los 6 bloques
-
-• Bloque 1: 50 archivos (22 .cpp de upscalers/framegen/main/shaders + 28 shaders fuente en shaders/ y host_shaders/).
-• Bloque 2: 4 archivos (vk_draw.cpp, vk_replay.cpp, vk_memory.cpp, vk_texture.cpp).
-• Bloque 3: 61 archivos (17 en eden/shader_recompiler/backend/, 16 en ir_opt/, 10 cabeceras en la raíz de shader_recompiler/ y 18 de código en sirit/).
-• Bloque 4: 32 archivos (20 .cpp/.c restantes de la raíz + 9 en reshade/, 3 en texdecode/ y 4 en tests/).
-• Bloque 5: 158 archivos (vk_menu.cpp, menu_model.cpp, vk_menu_i18n.cpp, menu_i18n.h, switches.def, 28 en menu/, 10 en compat/ y las 115 cabeceras .h de la raíz de gpu/vk).
-• Bloque 6: 118 archivos (18 en frontend/ir/, 96 en frontend/maxwell/ y 4 en frontend/ampere/).
-(Los únicos 8 archivos restantes de los 431 de lista_vk.txt son archivos no compilables de documentación/configuración: LICENSE, LICENSE.txt, LICENSE-MIT, LICENSE-renodx.md, PROVENANCE.md, .gitignore, CMakeLists.txt y logic_operation_three_input_lut3.py) ().
-
 ######### PROMPT Bloque 1: Upscalers, FrameGen, Main, Shaders y Shaders Fuente
 
 Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100% de las líneas (de la línea 1 hasta la última, sin omitir ninguna) de estos archivos en `gpu/vk` sobre `play`: `vk_main.cpp`, `vk_shader.cpp`, `vk_dlss.cpp`, `vk_framegen.cpp`, `vk_temporal.cpp`, `vk_progcache.cpp`, `vk_fsr4.cpp`, `vk_fsr3fi.cpp`, `vk_fsr3.cpp`, `vk_dlssg.cpp`, `vk_dlssg_layer.cpp`, `fsr4_models.cpp`, `vk_xess.cpp`, `vk_fsr3_inputs.cpp`, `vk_reflex.cpp`, `vk_reactive.cpp`, `vk_antilag.cpp`, `vk_predict.cpp`, `upscale_route.cpp`, `vk_ngx_msvc_rt.cpp`, `vk_builtin_spv.cpp`, `vk_version.cpp`, y todos los shaders en `gpu/vk/shaders/` y `gpu/vk/host_shaders/`. Trata `play` como una base de código única e indivisible: prohíbo ejecutar `git log`, `git diff`, `git branch` o comparar contra `longshot-main` o ramas individuales; analiza únicamente el código final completo tal cual está. Recuerda estrictamente tu regla de lectura: ningún script ni salida de lectura puede imprimir más de 280 líneas o 22,000 caracteres por llamada (corta en rangos más pequeños si las líneas son largas para que nunca sea recortado). Ve guardando todos los hallazgos en `C:\Julio\Agente\Temp\findings_b1.md` conforme los encuentres para que sobrevivan a cualquier compactación. Encuentra cualquier problema real que exista en el código —bugs críticos y no críticos, fallos de rendimiento o cuellos de botella de CPU/GPU, sincronización, memoria, fugas, errores de arquitectura o mala estructura que afecte mantenibilidad o velocidad—, priorizando los que afecten a GPUs AMD RDNA 4 pero también sobre el resto de GPUs (AMD RDNA 3, RDNA 2, RDNA 1, NVIDIA e Intel), ordenado por severidad e indicando archivo, función, línea y la causa exacta de cada uno.
@@ -93,8 +83,6 @@ Verifica este hallazgo en el código y procede según nuestras políticas: si es
 
 Verifica estos 8 hallazgos en el código y procede según nuestras políticas: si es válido, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
 
-######### 
+######### Leer, Actualizar, Arreglar PR
 
-Lee los comentarios, actualiza, arregla, etc. etc. los PR publicados y crea los PR que aun no han sido creados, todo de acuerdo a las politicas, ahi se especifica que se hace en cada cosa.
-
-Nota. ya se testearon todos los branchs en play por lo que ya no se requiere el paso de testear el juego, ya se testio y se puede verificar en el log del juego, todas estas ramas estan en play y fueron testeadas y todo correctamente
+Lee, Analiza, Actualizaa, Edita, Arregla etc etc los PR #3560, #3559, #3558 y #3557 al parecer hay comentarios y piden solucionarlos, haslo de acuerdo a nuestras politicas

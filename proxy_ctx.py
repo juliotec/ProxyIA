@@ -115,7 +115,7 @@ def colorize_line(line: str) -> str:
     s = re.sub(r"(\[ORDEN #\d+(?: \| [^\]]+)?\])", f"{C_BOLD}{C_BLUE}\\1{C_RST}", s, count=1)
     s = s.replace("[PROXY]", f"{C_BOLD}{C_CYAN}[PROXY]{C_RST}").replace("[PROXY-TOOLS]", f"{C_BOLD}{C_CYAN}[PROXY-TOOLS]{C_RST}")
     s = s.replace("[PROXY-PRUNE]", f"{C_BOLD}{C_YELLOW}[PROXY-PRUNE]{C_RST}")
-    s = s.replace("[PROXY-RESCUE]", f"{C_BOLD}{C_GREEN}[PROXY-RESCUE]{C_RST}")
+    s = s.replace("[PROXY-RESCUE]", f"{C_BOLD}{C_GREEN}[PROXY-RESCUE]{C_RST}").replace("[PROXY-RETRY-EMPTY]", f"{C_BOLD}{C_YELLOW}[PROXY-RETRY-EMPTY]{C_RST}")
     s = s.replace("[SYS-CHECK:", f"{C_DIM}[SYS-CHECK:")
     if "[SYS-CHECK:" in line:
         s += C_RST
@@ -897,12 +897,15 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self.end_headers()
 
                 xml_cut = False
+                held_done = False
+                held_stop_chunk = None
                 while True:
                     chunk = resp.readline()
                     if not chunk:
                         break
+                    s_chk = chunk.decode("utf-8", errors="ignore")
+                    line = s_chk.strip()
                     if is_chat and meta_in and meta_in.get("block_tools") and not xml_cut:
-                        s_chk = chunk.decode("utf-8", errors="ignore")
                         if "<tool_call>" in s_chk or "<function=" in s_chk:
                             xml_cut = True
                             notice = json.dumps({"choices": [{"index": 0, "delta": {"content": "\n\n[Freno anti-loop del proxy: se detuvo una llamada repetida. Escribe continua para seguir con el siguiente paso.]"}}]})
@@ -910,12 +913,24 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             self.wfile.write(f"data: {notice}\n\ndata: {stop_evt}\n\ndata: [DONE]\n\n".encode("utf-8"))
                             self.wfile.flush()
                             finish_reason = "stop"
-                    if not xml_cut:
+                    if is_chat and is_stream and line == "data: [DONE]":
+                        held_done = True
+                        continue
+                    defer_write = False
+                    if is_chat and is_stream and not xml_cut and line.startswith("data: "):
+                        try:
+                            _e = json.loads(line[6:])
+                            _c0 = (_e.get("choices") or [{}])[0]
+                            if _c0.get("finish_reason") == "stop" and not out_parts and not tool_calls_acc:
+                                held_stop_chunk = chunk
+                                defer_write = True
+                        except Exception:
+                            pass
+                    if not xml_cut and not defer_write:
                         self.wfile.write(chunk)
                         self.wfile.flush()
 
                     if is_chat:
-                        line = chunk.decode("utf-8", errors="ignore").strip()
                         if line.startswith("data: "):
                             payload_str = line[6:]
                             if payload_str != "[DONE]":
@@ -1015,6 +1030,74 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     alerts.append("[ALERTA CORTADO POR MAX_TOKENS]")
                 if meta_in and meta_in.get("block_tools"):
                     alerts.append("[BLOCK-TOOLS]")
+                has_tools = bool(meta_in and meta_in.get("tools_schema_count", 0) > 0)
+                retried_ok = False
+                if is_stream and has_tools and out_chars == 0 and not tool_calls_acc and finish_reason == "stop" and not xml_cut and raw_body is not None:
+                    try:
+                        retry_body = json.loads(raw_body.decode("utf-8"))
+                        retry_msgs = list(retry_body.get("messages") or [])
+                        retry_msgs.append({"role": "user", "content": "[AVISO PROXY: Tu turno anterior termino vacio (0 texto y 0 llamadas a herramientas). Ejecuta directamente la herramienta del siguiente paso o entrega la respuesta final ahora.]"})
+                        retry_body["messages"] = retry_msgs
+                        retry_raw = json.dumps(retry_body, separators=(",", ":")).encode("utf-8")
+                        retry_hdrs = dict(headers)
+                        retry_hdrs["Content-Length"] = str(len(retry_raw))
+                        retry_req = urllib.request.Request(url, data=retry_raw, headers=retry_hdrs, method=self.command)
+                        if think_chars > 0:
+                            sep_evt = json.dumps({"choices": [{"index": 0, "delta": {"reasoning_content": "\n\n---\n"}}]})
+                            self.wfile.write(f"data: {sep_evt}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                        with HTTP_OPENER.open(retry_req, timeout=None) as r_resp:
+                            while True:
+                                r_chk = r_resp.readline()
+                                if not r_chk:
+                                    break
+                                r_line = r_chk.decode("utf-8", errors="ignore").strip()
+                                if r_line == "data: [DONE]":
+                                    held_done = True
+                                    continue
+                                self.wfile.write(r_chk)
+                                self.wfile.flush()
+                                if r_line.startswith("data: "):
+                                    try:
+                                        r_evt = json.loads(r_line[6:])
+                                        r_ch = (r_evt.get("choices") or [{}])[0]
+                                        if r_ch.get("finish_reason"):
+                                            finish_reason = r_ch["finish_reason"]
+                                        r_d = r_ch.get("delta") or {}
+                                        r_rt = r_d.get("reasoning_content") or r_d.get("reasoning")
+                                        if isinstance(r_rt, str):
+                                            think_parts.append(r_rt)
+                                        if isinstance(r_d.get("content"), str):
+                                            out_parts.append(r_d["content"])
+                                        for tc in r_d.get("tool_calls") or []:
+                                            idx = tc.get("index") if tc.get("index") is not None else 0
+                                            entry = tool_calls_acc.setdefault(idx, {"name": "", "args": []})
+                                            fn = tc.get("function") or {}
+                                            if fn.get("name"):
+                                                entry["name"] += fn["name"]
+                                            if fn.get("arguments"):
+                                                entry["args"].append(fn["arguments"])
+                                        if r_evt.get("timings"):
+                                            timings_data = r_evt["timings"]
+                                        if r_evt.get("usage"):
+                                            usage_data = r_evt["usage"]
+                                    except Exception:
+                                        pass
+                        if think_parts:
+                            think_text = "".join(think_parts)
+                            think_chars = len(think_text)
+                        out_text = "".join(out_parts)
+                        out_chars = len(out_text)
+                        retried_ok = True
+                        alerts.append("[PROXY-RETRY-EMPTY]")
+                    except Exception:
+                        pass
+                if held_stop_chunk is not None and not retried_ok and not xml_cut:
+                    self.wfile.write(held_stop_chunk)
+                    self.wfile.flush()
+                if held_done and not xml_cut:
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
                 if think_chars > MAX_THINK_ALERT and out_chars == 0 and not tool_calls_acc:
                     alerts.append("[ALERTA THINK EXCESIVO SIN SALIDA]")
                 alerts_str = (" " + " ".join(alerts)) if alerts else ""
