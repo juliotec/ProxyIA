@@ -81,7 +81,101 @@ Verifica este hallazgo en el código y procede según nuestras políticas: si es
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-Verifica estos 8 hallazgos en el código y procede según nuestras políticas: si es válido, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
+### reshade/ (14)
+- [Bajo] fx_files.cpp:within — `within` compara componentes lexicos sin `fs::weakly_canonical`: si un root es un symlink a otra ruta, `fs::canonical(root)` (dentro de `file_in_scope`) y el `root` lexico divergen y los assets validos bajo ese root se rechazan. No es un escape (el rechazo es hacia adentro); solo limita el soporte de symlink.
+- [Bajo] fx_files.cpp:fx_shader — la busqueda recursiva de shaders esta acotada a 4096 entradas y profundidad 7; un preset que refiera un shader mas alla de esos limites falla con 'Missing shader'. Limite documentado por diseno.
+- [Bajo] fx_pipeline_cache.cpp:save — `save()` llama `vkGetPipelineCacheData` dos veces (tamano + datos) y escribe un archivo temporal + rename; si el proceso muere entre el write y el rename queda un `*.tmp` huerfano en `cache/`. Sin limpieza de tmp antiguos.
+- [Bajo] fx_runtime.cpp:render — cada pass hace `vkCmdPushDescriptorSetKHR` con arrays locales de 16 `VkWriteDescriptorSet`/`VkDescriptorImageInfo` por frame; con presets de muchos passes es trabajo CPU por frame (pequeno, pero repetido).
+- [Bajo] fx_runtime.cpp:record — `record` toma `state().mutex` en el camino de grabacion por frame (aunque solo para leer `s.active`); el prepare asincrono y `tick` compiten por el mismo mutex. No hay seccion critica larga (el prepare va en `std::async`), pero el lock por frame en el submit path es un punto de serializacion.
+- [Bajo] fx_runtime.cpp:select — `select()` llama `read_selection()` (I/O de disco: `fx_asset` + `read_fx_file`) fuera del mutex y antes de `request_preset`; el nombre leido puede ser obsoleto si el usuario cambia la seleccion entre la lectura y el lock. Efecto: una seleccion rancia en el request; se corrige en el siguiente select.
+- [Bajo] fx_runtime.cpp:tick — `tick` solo retira `s.active` cuando `s.request.preset == 0` (Off) o cuando llega un prepare nuevo; los programas retirados se guardan en `s.retired` hasta que el timeline los supera; si el preset se cambia rapido varias veces, `retired` puede acumular varios programas (cada uno con sus imagenes de escena de tamano completo) durante unos frames. Acotado por la velocidad de cambio.
+- [Bajo] fx_texture.cpp:load_png — `stbi_load_from_memory` con `STBI_ONLY_PNG` y `STBI_MAX_DIMENSIONS 4096`; `TexturePixels.rgba` copia los pixeles (segunda copia en memoria) antes de subirlos a GPU. Picos de memoria con PNG de 4096x4096 (64 MiB por textura; limite 128 MiB por preset).
+- [Bajo] fx_compile.cpp:compile — la `EffectCache` es un `static` con mutex y LRU de 8 entradas (fuente expandida <=256 KiB + SPIR-V <=256 KiB por entrada); acotada y correcta. La clave es la fuente expandida, que ya incorpora opciones y definiciones, asi que es valida.
+- [Bajo] fx_builtin.h:builtin_preset — `builtin_preset` devuelve `BuiltinPreset` con `std::string ini` (heap) por llamada; se invoca una vez por prepare, no por frame. Negligible.
+- [Bajo] fx_preset.cpp:parse_preset — `parse_preset` usa `std::views::split(text, '\n')` y `trim` maneja `\r`; los archivos CRLF se parsean bien. `split_list` duplica la coma para escaparla, consistente con ReShade INI.
+- [Bajo] fx_pipeline_cache.cpp:matches_device — `matches_device` compara vendorID/deviceID/UUID del header con el dispositivo actual; si el usuario cambia de GPU, la cache se descarta y se recrea. Correcto.
+- [Bajo] fx_runtime.cpp:make_resource — el limite de recursos por preset (24 texturas, 128 MiB) se aplica por programa; los programas retirados no cuentan hasta que se destruyen. Coherente con el punto de `retired`.
+- [Bajo] fx_runtime.cpp:render — el blit inicial y el final copian la escena completa a ida y vuelta por frame (2 blits de tamano completo + los passes). Es el coste base del pipeline; inevitable para un post-proceso ping-pong, pero es el mayor coste GPU del feature.
+- [Bajo] fx_runtime.cpp:record — `record` exige `picture->format == B10G11R11_UFLOAT_PACK32` o (HDR nativo y R16G16B16A16_SFLOAT); si la escena del juego cambia de formato, el feature se desactiva silenciosamente (return false). Correcto, pero el usuario no ve por que.
+- [Bajo] fx_runtime.cpp:make_bindings — `make_bindings` crea un `VkSampler` por binding por pass (no comparte samplers entre passes con parametros identicos); con presets de muchos passes hay mas samplers de los estrictamente necesarios. Pequeno coste.
+- [Bajo] fx_runtime.cpp:make_pipeline — `make_pipeline` crea un `VkPipelineLayout` por pass (no compartido); coherente con el diseno de un layout por pass. Pequeno coste.
+- [Bajo] fx_runtime.cpp:uniform_bytes — `uniform_bytes` valida `u.offset > bytes.size() || count*4 > bytes.size() - u.offset` (sin desbordes: la resta solo se evalua si `u.offset <= bytes.size()` por el `||` corto). Correcto.
+- [Bajo] fx_runtime.cpp:select_user — `select_user` escribe `selected.tmp` y hace `rename` a `selected.txt` (atomico en NTFS); si el rename falla, el tmp queda (no se limpia en ese caso). Pequeno.
+- [Bajo] fx_runtime.cpp:user_presets — `user_presets` crea los directorios `presets`, `shaders`, `textures` si no existen (side effect de una consulta); coherente con la idea de preparar el arbol de assets.
+- [Bajo] fx_runtime.cpp:blend_factor — `blend_factor`/`blend_op` mapean enums de reshadefx a Vk con tabla; si el enum tiene un valor fuera de la tabla, devuelve `MAX_ENUM` y `make_pipeline` lo rechaza. Correcto.
+- [Bajo] fx_runtime.cpp:number — `number<T>` usa `std::from_chars` y valida `isfinite` para float; `memcpy` de `sizeof(x)` a `uint8_t*` (4 bytes para float/int32/uint32). Correcto.
+- [Bajo] fx_runtime.cpp:make_targets — `make_targets` valida `dev.push_descriptor` (requiere la extension push descriptor); si no esta, el feature no funciona. Correcto (los samplers se empujan por pass).
+- [Bajo] fx_runtime.cpp:record — `record` guarda `s.attempted = key` antes de lanzar el prepare; si el prepare falla, no se reintenta con el mismo (revision, scene). Correcto (evita reintentos infinitos de un preset roto).
+- [Bajo] fx_runtime.cpp:record — `record` valida `!s.active || s.active->scene != scene` (el programa activo debe coincidir con la escena actual); si cambia la resolucion, se reintenta. Correcto.
+- [Bajo] fx_runtime.cpp:tick — `tick` libera `resource->upload` (buffer de subida) cuando el timeline lo supera; coherente con el patron de retirement del renderer.
+- [Bajo] fx_runtime.cpp:state — `state()` es un `static new State` (nunca se libera); coherente con el patron del resto del renderer (el proceso es dueno del device).
+- [Bajo] fx_files.cpp:read_fx_file — `read_fx_file` hace `file_in_scope` (canonical) y luego abre el archivo; entre el canonical y el open hay TOCTOU si el usuario cambia el archivo, pero el scope de assets es del usuario y el limite de tamano se aplica. Aceptable.
+- [Bajo] fx_runtime.cpp:render — el `full_barrier` entre passes es un barrier de todo el pipeline (conservador); con ping-pong de 2 buffers podria bastar un barrier de color, pero el conservadurismo es seguro. Pequeno coste de sincronizacion.
+- [Bajo] fx_runtime.cpp:prepare — `prepare` crea `PipelineCache cache` por prepare (carga el archivo de cache desde disco por prepare); si el usuario cambia de preset a menudo, se relee el archivo de cache cada vez. Pequeno coste de I/O.
+- [Bajo] fx_runtime.cpp:prepare — `prepare` valida `preset->techniques.size() > 32` (maximo 32 tecnicas), `program->passes.size() >= 64` (maximo 64 passes por programa) y `total_uniform_size > 16384` (limite de uniform buffer por preset); coherentes.
+- [Bajo] fx_runtime.cpp:render — el `std::array<VkDescriptorImageInfo, 16>` y `std::array<VkWriteDescriptorSet, 16>` son de tamano fijo 16; `make_bindings` valida `> 16`, asi que no hay desborde. Correcto.
+- [Bajo] fx_runtime.cpp:render — la funcion `render` (675-762) es la mas larga y densa del archivo; bien estructurada (init una vez, blit de entrada, loop de passes con ping-pong, blit de salida) y sin hallazgos adicionales.
+
+### perf_os_win.cpp (57)
+- [Bajo] quote:23-33 — escaping estilo cmd.exe (backslashes doblados antes de comillas, comillas escapadas con backslash): el bucle incrementa i dentro del while y la condicion del for: si la cadena termina en backslashes, `i == s.size()` tras el while -> append(2*bs) y break. Correcto (caso extremo cubierto).
+- [Bajo] run:40-43 — MultiByteToWideChar con need calculado (incluye NUL) y wide(need, L'\0'): correcto.
+- [Bajo] run:48 — CreateProcessW con lpCommandLine = wide.data() (mutable): correcto (CreateProcessW modifica la cadena).
+- [Bajo] run:50 — WaitForSingleObject 10 s: si curl tarda mas (timeout de curl es 8 s), el proceso hijo ya ha terminado; si no, WAIT_TIMEOUT y se devuelve false (los handles se cierran, el hijo puede quedar huérfano hasta que curl termine solo en 8 s). Aceptable.
+- [Bajo] run:51 — CloseHandle de ambos handles en todos los caminos tras el CreateProcessW exitoso. Correcto.
+
+### perf_os_posix.cpp (42)
+- [Bajo] run:24-25 — const_cast sobre c_str() de strings que viven en el vector (exe y arguments viven hasta el waitpid): seguro (los strings no se destruyen antes del posix_spawn). Correcto.
+- [Bajo] run:33 — posix_spawn con attrp nullptr y environ: hereda el entorno. Correcto.
+- [Bajo] run:37 — waitpid sin timeout: si el hijo no termina (curl colgado), el thread se bloquea. Pero curl tiene --max-time 8 (perf_curl), asi que en la practica termina. Aceptable.
+
+### perf_curl.cpp (68)
+- [Bajo] find_curl:34-37 — WideCharToMultiByte con len calculado y luego copiado: correcto (len incluye el NUL, utf8.data() tiene len bytes).
+- [Bajo] find_curl:45 — Linux: `access(p, X_OK)` tras exists: doble comprobacion (existe + ejecutable). Correcto.
+- [Bajo] post:58-62 — `--disable` primero (comentario 57: impide que un .curlrc del jugador aada redirect/proxy/--insecure/--output propios). `--proto =https` solo https. `--max-time 8`, `--connect-timeout 3`. Correcto.
+- [Bajo] post:61 — `--data-binary @<path>`: el summary se lee de archivo (no por stdin): evita problemas con el contenido JSON en la linea de comandos. Correcto.
+- [Bajo] post:64-65 — headers leidos con ifstream en binary, http_status sobre el contenido: si el archivo no existe (curl fallo), f esta cerrado y http_status recibe cadena vacía. Correcto.
+
+### dlss_nr_forwarder.c (64)
+- [Bajo] NR_NO_TAIL:29-33 — `disable_tail_calls, noinline` en clang (noinline en otros): evita que `return fn(...)` se compile a tail call (el modelo vería al renderer como caller). Comentario 14-17 lo explica. Correcto.
+- [Bajo] volatile result:44-45, 50-51, 56-57, 62-63 — `volatile int result = fn(...); return result;`: la volatile impide que el compiler optimice la llamada a una tail call (jump). Correcto (doble seguro con NR_NO_TAIL).
+- [Bajo] NR_EXPORT:23, 26 — __declspec(dllexport) en Windows, visibility("default") en Linux: el test lo construye como shared library en Linux. Correcto.
+- [Bajo] linea 10-12 — el nombre del DLL (longshot_nvngx.dll_nr.dll) contiene "nvngx.dll": el modelo rechaza llamadas cuyo caller no tiene "nvngx.dll" en su path. El forwarder se llama así para pasar la comprobación. Correcto por diseño.
+
+### vk_hangdump.cpp (147)
+- [Bajo] unwind:42-56 — el bucle termina en `ctx.Rip` cero o kMaxFrames: si un frame no resuelve (RtlLookupFunctionEntry devuelve NULL) y el Rsp no es valido, IsBadReadPtr lo rompe. Correcto; IsBadReadPtr es no recomendada por Microsoft pero funciona en la practica para este uso (solo lectura de 8 bytes en un thread suspendido).
+- [Bajo] unwind:48-49 — caso hoja: `ctx.Rip = *(DWORD64*)ctx.Rsp; ctx.Rsp += 8;` — desreferencia la pila del thread SUSPENDIDO: seguro porque el thread esta suspendido (SuspendThread antes de unwind, comentario 6-7) y no hay alocacion/lock mientras esta suspendido.
+- [Bajo] dump:66-78 — snapshot de threads + OpenThread + SuspendThread por thread: si un thread se crea/destroza entre el snapshot y el OpenThread, OpenThread falla y se hace continue (linea 69). Si se destruye tras el OpenThread, SuspendThread puede fallar (se salta el unwind, frames=0). Correcto.
+- [Bajo] dump:72 — `SuspendThread(h) != (DWORD)-1`: si devuelve -1 (error), se salta el unwind y se hace CloseHandle. Correcto.
+- [Bajo] dump:90-97 — GetThreadDescription via GetProcAddress (no siempre existe en kernel32 antiguo): si no existe, get_desc es nullptr y se salta. LocalFree del nombre. Correcto.
+- [Bajo] dump:103-114 — GetModuleHandleExA por frame (40 frames x 512 threads max = 20480 llamadas): lento pero solo en un hang (debug). La base del modulo se guarda por frame; si m es nullptr, la offset es la PC completa. Correcto.
+- [Bajo] hang_watch_start:128-139 — thread detachado con Sleep(1000): si el proceso termina, el thread muere con el. `dumped` se resetea cuando `now != last` (un present nuevo): si el hang dura >sec, se hace un dump; si se recupera y vuelve a congelar, otro dump. Correcto.
+- [Bajo] hang_watch_start:137 — `still >= sec && !dumped`: un dump por episodio de hang (no uno por segundo). Correcto.
+- [Bajo] linea 23 — `extern int64_t presents_now`: lectura de un int64 sin atomic (linea 135): en x86-64 una lectura de 64 bits alineada es atomica en la practica; tecnicamente no garantizado por el C++ standard (data race teorico). Aceptable para un watchdog.
+
+### vk_gpu_clock.cpp (138)
+- [Bajo] gpu_clock_device_created:104-111 — open del render node + fstat + S_ISCHR + makedev: verifica que el node es el device correcto antes del ioctl. Correcto (evita tocar el node equivocado si el driver reporta un minor raro).
+- [Bajo] gpu_clock_device_created:112-118 — ALLOC_CTX: si falla, close(fd) y return. El fd se cierra y el contexto (si existiera) se libera. Correcto.
+- [Bajo] gpu_clock_device_created:122-126 — SET_STABLE_PSTATE: si falla, close(fd) (el contexto se libera con el fd y el driver restaura el nivel auto, comentario 6). Correcto.
+- [Bajo] linea 127 — el fd queda ABIERTO hasta que el proceso termina (comentario 127): intencional, el driver restaura el nivel al cerrar el contexto. No es una fuga: es el mecanismo de cleanup. Correcto por diseño.
+- [Bajo] linea 58 — static_assert(sizeof(Ctx) == 16): el union drm_amdgpu_ctx del kernel es 16 bytes; el test test_gpu_clock.py lo compara con el header del sistema. Correcto.
+- [Bajo] linea 62 — `_IOWR('d', 0x40 + 0x02, Ctx)`: DRM_IOWR(DRM_COMMAND_BASE + DRM_AMDGPU_CTX, ...); el valor se calcula en tiempo de compilacion. Correcto.
+- [Bajo] read_line:64-71 — fopen/fgets/fclose + strcspn: si el sysfs no existe (no Linux o sin amdgpu), devuelve false. Correcto.
+- [Bajo] linea 82 — `looked_at(f)`: solo actua en Steam Deck por defecto o si RX_VK_GPU_CLOCK lo pide; si no, no se abre nada. Correcto.
+
+### vk_colour_vision.cpp (195)
+- [Bajo] pipeline:67-68 — `pipelines.try_emplace(format, VK_NULL_HANDLE)` sin lock: el mapa se toca desde el draw thread (presents serializados, comentario 25): sin race en la practica. Si dos threads presentaran a la vez, data race en el unordered_map.
+- [Bajo] pipeline:68 — `if (!first_try) return it->second;`: si el pipeline fallo antes (NULL guardado), se reintenta? NO: first_try=false -> devuelve NULL otra vez sin reintento. El comentario 66 dice "Each format is tried once": correcto, no reintento (evita re-probar un fallo de compilacion del driver).
+- [Bajo] pipeline:124 — los shader modules se destruyen SIEMPRE (tambien si el pipeline fallo): correcto (el pipeline los clona internamente).
+- [Bajo] pipeline:127 — `if (made) vkDestroyPipeline`: si extern_guarded_graphics fallo con made != NULL (parcial), se destruye. Correcto.
+- [Bajo] init:59 — se destruye el descriptor set layout tras crear el pipeline layout: el layout lo referencia internamente; correcto (Vulkan permite destruir el DSL tras crear el pipeline layout que lo usa).
+- [Bajo] attachment_layout:133-148 — begin: TRANSFER_DST -> COLOR_ATTACHMENT (srcStage ALL_TRANSFER, dstStage COLOR_ATTACHMENT_OUTPUT, srcAccess TRANSFER_WRITE, dstAccess COLOR_ATTACHMENT_WRITE); end: COLOR_ATTACHMENT -> TRANSFER_DST (srcStage COLOR_ATTACHMENT_OUTPUT, dstStage ALL_COMMANDS, srcAccess COLOR_ATTACHMENT_WRITE, dstAccess MEMORY_READ). Barreras correctas para un draw entre un blit previo y uno posterior.
+- [Bajo] colour_vision_sdr:163 — rect[4] = {x, y, 1/w, 1/h}: el shader invierte el rect (multiplica por 1/w, 1/h en vez de pasar w,h): evita divisiones en el shader por pixel. Correcto.
+- [Bajo] colour_vision_sdr:155 — `!source.w || !source.h || !rect.w || !rect.h`: rect con w o h cero -> return false (se usa el blit normal). Correcto.
+- [Bajo] colour_vision_sdr:160 — srgb detectado por formato del swapchain (3 formatos): si el swapchain es UNORM, target_srgb=0. Correcto.
+- [Bajo] colour_vision_sdr:180 — `VkDescriptorImageInfo img{sampler, src, VK_IMAGE_LAYOUT_GENERAL}`: el layout del view src debe ser GENERAL cuando se muestrea; el blit previo lo dejo en TRANSFER_SRC... ESPERA: el src es un view de la textura de la escena (no el swapchain); su layout lo gestiona vk_draw. Asumido GENERAL.
+- [Bajo] line 21 — `static_assert(sizeof(ColourArgs) == 44)`: uv[4]=16 + rect[4]=16 + 3*int=12 = 44; sin padding (floats e ints alinean a 4). Correcto.
+
+Verifica estos hallazgos en el código y procede según nuestras políticas: si son válidos, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
 
 ######### Leer, Actualizar, Arreglar PR
 

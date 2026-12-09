@@ -14,17 +14,17 @@ MAX_PROMPT_TOKENS = 69000   # Dispara limpieza antes de tocar los 73,728 de la 9
 KEEP_TARGET_TOKENS = 45000  # Conserva tus instructiones completas + historial reciente con amplio margen
 MAX_GEN_TOKENS = 22528      # Evita bucles gigantes de escritura que llenen los 73,728 tokens
 FAST_SKIP_CHARS = 185000    # Debajo de 185k chars (~51k tok reales) evita llamadas HTTP previas de tokenizado
-PROGRESS_PATH = r"C:\Julio\Agente\progreso.md"
+PROGRESS_FILENAME = "progreso.md"  # Nombre del archivo de progreso en el workspace activo
 
 PROXY_PORT = 1234           # Puerto local donde escucha el proxy (127.0.0.1:PROXY_PORT)
 MAX_TOOL_CHARS = 25000      # Tope normal de caracteres por salida de herramienta en el historial
 TRIM_PRUNE_MID = 10000      # Primer recorte de emergencia por mensaje si se pasa MAX_PROMPT_TOKENS
 TRIM_PRUNE_HARD = 3500      # Segundo recorte extremo por mensaje si aun no cabe en VRAM
-MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de progreso.md al inyectar estado
+MAX_PROGRESS_CHARS = 4000   # Maximo de caracteres leidos de PROGRESS_FILENAME al inyectar estado
 RESCUE_MIN_PREV_MSGS = 6    # Minimo de mensajes previos antes de detectar compactacion IDE
 RESCUE_DROP_MSGS = 4        # Caida minima de mensajes para disparar rescate post-compactacion
 RESCUE_MIN_CUR_MSGS = 1     # Minimo de mensajes restantes tras compactacion (soporta 1 mensaje)
-PROG_REMIND_STEP = 3       # Paso a partir del cual se recuerda crear progreso.md si falta
+PROG_REMIND_STEP = 3       # Paso a partir del cual se recuerda crear PROGRESS_FILENAME si falta
 DUP_OUT_MIN_CHARS = 150    # Longitud minima de salida para detectar lecturas duplicadas
 READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
 SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
@@ -67,13 +67,14 @@ LOG_LOCK = threading.Lock()
 
 RE_WS = re.compile(r"\s+")
 RE_MD = re.compile(r"[\w\-.]+\.md\b")
-RE_CODE = re.compile(r"[\w\-.]+\.(?:cpp|hpp|c|h|py|cs|yml|yaml|json|glsl|spv|bat|ps1)\b")
+RE_CODE = re.compile(r"[\w\-.]+\.(?:cpp|hpp|c|h|py|cs|xaml|csproj|ts|tsx|js|jsx|rs|go|yml|yaml|json|bat|ps1)\b")
 
 SYS_CACHE = {"hash": "", "has_copilot": False, "md": [], "code": []}
 HTTP_OPENER = urllib.request.build_opener()
 
 STATE_LOCK = threading.RLock()
 RE_READ_CMD = re.compile(r"(?:get-content|select-string|readalllines|readalltext|\.read\(|open\(|print\(s\[|\bcat\s|\btype\s|\bhead\s|\btail\s)", re.I)
+RE_WS_DIR = re.compile(r"(?:Working directory|Workspace|Current directory|CWD)\s*:\s*([A-Za-z]:\\[^\r\n<>\"'|?*]+)", re.I)
 
 STATE = {
     "order_num": 0,
@@ -115,7 +116,7 @@ def colorize_line(line: str) -> str:
     s = re.sub(r"(\[ORDEN #\d+(?: \| [^\]]+)?\])", f"{C_BOLD}{C_BLUE}\\1{C_RST}", s, count=1)
     s = s.replace("[PROXY]", f"{C_BOLD}{C_CYAN}[PROXY]{C_RST}").replace("[PROXY-TOOLS]", f"{C_BOLD}{C_CYAN}[PROXY-TOOLS]{C_RST}")
     s = s.replace("[PROXY-PRUNE]", f"{C_BOLD}{C_YELLOW}[PROXY-PRUNE]{C_RST}")
-    s = s.replace("[PROXY-RESCUE]", f"{C_BOLD}{C_GREEN}[PROXY-RESCUE]{C_RST}").replace("[PROXY-RETRY-EMPTY]", f"{C_BOLD}{C_YELLOW}[PROXY-RETRY-EMPTY]{C_RST}")
+    s = s.replace("[PROXY-RESCUE]", f"{C_BOLD}{C_GREEN}[PROXY-RESCUE]{C_RST}").replace("[PROXY-HINT]", f"{C_BOLD}{C_YELLOW}[PROXY-HINT]{C_RST}").replace("[PROXY-RETRY-EMPTY]", f"{C_BOLD}{C_YELLOW}[PROXY-RETRY-EMPTY]{C_RST}")
     s = s.replace("[SYS-CHECK:", f"{C_DIM}[SYS-CHECK:")
     if "[SYS-CHECK:" in line:
         s += C_RST
@@ -293,10 +294,23 @@ def inject_hint_into_last_user(messages: list, hint: str, prefer_last_tool: bool
         m["content"] = parts
         messages[target_idx] = m
 
-def read_active_progress(max_chars: int = MAX_PROGRESS_CHARS) -> str:
+def resolve_progress_path(messages: list = None) -> str:
+    if messages:
+        for m in messages:
+            txt = extract_text(m.get("content"))
+            if not txt:
+                continue
+            for match in RE_WS_DIR.finditer(txt):
+                ws = match.group(1).strip().rstrip("\\/")
+                if os.path.isdir(ws):
+                    return os.path.join(ws, PROGRESS_FILENAME)
+    return os.path.join(os.getcwd(), PROGRESS_FILENAME)
+
+
+def read_active_progress(prog_path: str, max_chars: int = MAX_PROGRESS_CHARS) -> str:
     try:
-        if os.path.isfile(PROGRESS_PATH):
-            with open(PROGRESS_PATH, "r", encoding="utf-8", errors="ignore") as f:
+        if prog_path and os.path.isfile(prog_path):
+            with open(prog_path, "r", encoding="utf-8", errors="ignore") as f:
                 data = f.read().strip()
             if data:
                 return data[:max_chars]
@@ -405,13 +419,13 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     if sys_digest != sys_snap["hash"]:
         SYS_CACHE.update({
             "hash": sys_digest,
-            "has_copilot": ("Copilot Instructions" in sys_joined) or ("UPSTREAM.md" in sys_joined),
+            "has_copilot": ("Copilot Instructions" in sys_joined) or ("AGENTS.md" in sys_joined),
             "md": sorted(set(RE_MD.findall(sys_joined))),
             "code": sorted(set(RE_CODE.findall(sys_joined))),
         })
 
     non_sys_joined = "\n".join(non_sys_texts)
-    has_copilot = sys_snap["has_copilot"] or ("Copilot Instructions" in non_sys_joined) or ("UPSTREAM.md" in non_sys_joined)
+    has_copilot = sys_snap["has_copilot"] or ("Copilot Instructions" in non_sys_joined) or ("AGENTS.md" in non_sys_joined)
     md_files = sorted(set(sys_snap["md"]) | set(RE_MD.findall(non_sys_joined)))
     code_files = sorted(set(sys_snap["code"]) | set(RE_CODE.findall(non_sys_joined)))
 
@@ -435,13 +449,16 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir exactamente la misma llamada. NO la vuelvas a ejecutar: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
         cur_msgs = len(non_sys)
         is_title_req = (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0
+        if is_title_req:
+            STATE["prev_msg_cnt"] = 0
         prev_cnt = STATE.get("prev_msg_cnt", 0)
         was_pruned = bool(STATE.pop("just_pruned", False))
         dropped_hist = (not was_pruned) and (not is_title_req) and prev_cnt >= RESCUE_MIN_PREV_MSGS and (prev_cnt - cur_msgs >= RESCUE_DROP_MSGS) and cur_msgs >= RESCUE_MIN_CUR_MSGS
+        active_prog_path = resolve_progress_path(messages)
         if dropped_hist:
-            prog_now = read_active_progress()
+            prog_now = read_active_progress(active_prog_path)
             if prog_now:
-                runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: NO vuelvas a leer archivos completos ni empieces desde cero. Continua desde el primer [ ] pendiente de {PROGRESS_PATH}:]\n" + prog_now)
+                runtime_hints.append(f"[AVISO PROXY POST-COMPACTACION: NO vuelvas a leer archivos completos ni empieces desde cero. Continua desde el primer [ ] pendiente de {active_prog_path}:]\n" + prog_now)
                 log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: SI ({len(prog_now)}c)")
             else:
                 log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-RESCUE] Post-compactacion IDE: ProgresoDiscoAnclado: NO")
@@ -530,16 +547,17 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                     else:
                         runtime_hints.append("[AVISO ANTI-LOOP PROXY: Insististe en repetir la misma lectura. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
                         block_tools = True
-            elif not os.path.isfile(PROGRESS_PATH) and STATE["step_num"] >= PROG_REMIND_STEP and not STATE.get("fast_mode"):
+            elif not os.path.isfile(active_prog_path) and STATE["step_num"] >= PROG_REMIND_STEP and not STATE.get("fast_mode"):
                 if not STATE.get("prog_reminded"):
                     STATE["prog_reminded"] = True
-                    runtime_hints.append(f"[RECORDATORIO PROXY: Llevas varios pasos en esta tarea y aun no existe {PROGRESS_PATH}. Crealo si vas a modificar archivos o ejecutar comandos de trabajo.]")
+                    runtime_hints.append(f"[RECORDATORIO PROXY: Llevas varios pasos en esta tarea y aun no existe {active_prog_path}. Crealo si vas a modificar archivos o ejecutar comandos de trabajo.]")
 
     injected_chars = 0
     if runtime_hints:
         joined_hints = "\n\n".join(runtime_hints)
         inject_hint_into_last_user(messages, joined_hints, prefer_last_tool=not dropped_hist)
         injected_chars = len(joined_hints) + 2
+        log_line(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [PROXY-HINT] Inyectado ({len(joined_hints)}c): {compact_snippet(joined_hints, 220)}")
 
     tools_chars = get_tools_chars(tools)
     orig_schemas, saved_schema_chars = tools_filter_info
@@ -618,13 +636,14 @@ def prune_if_needed(messages: list, tools: list = None, approx_chars: int = None
     progress_attached = False
     if rest and rest[0].get("role") == "user":
         anchor_msg = dict(rest.pop(0))
-        prog_txt = read_active_progress()
+        prune_prog_path = resolve_progress_path(messages)
+        prog_txt = read_active_progress(prune_prog_path)
         if prog_txt:
             orig_txt = extract_text(anchor_msg.get("content"))
             if "[ESTADO ACTUAL EN DISCO" not in orig_txt:
                 anchor_msg["content"] = (
                     orig_txt
-                    + f"\n\n[ESTADO ACTUAL EN DISCO {PROGRESS_PATH} - CONTINUA DESDE EL PRIMER [ ] PENDIENTE]:\n"
+                    + f"\n\n[ESTADO ACTUAL EN DISCO {prune_prog_path} - CONTINUA DESDE EL PRIMER [ ] PENDIENTE]:\n"
                     + prog_txt
                 )
                 progress_attached = True
@@ -851,7 +870,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             if _valid_tc_ids and (not _msg_t.get("tool_call_id") or _msg_t.get("tool_call_id") in _valid_tc_ids):
                                 if trim_msg_content(_msg_t, MAX_TOOL_CHARS) and _idx_t > _last_asst_i and not _trim_warned:
                                     _trim_warned = True
-                                    _tmp = [_msg_t]; inject_hint_into_last_user(_tmp, "[AVISO DEL PROXY: Tu lectura anterior excedio el limite de lineas/caracteres permitido en copilot-instructions.md (seccion 11) y fue recortada. Relee la parte faltante en rangos mas pequenos y respeta estrictamente la politica de lectura acotada.]", prefer_last_tool=True); _msg_t = _tmp[0]
+                                    _tmp = [_msg_t]; inject_hint_into_last_user(_tmp, "[AVISO DEL PROXY: Tu lectura anterior excedio el limite de lineas/caracteres permitido en las instrucciones del proyecto y fue recortada. Relee la parte faltante en rangos mas pequenos y respeta estrictamente la politica de lectura acotada.]", prefer_last_tool=True); _msg_t = _tmp[0]
                                 _cleaned_msgs.append(_msg_t)
                         else:
                             _valid_tc_ids = set()

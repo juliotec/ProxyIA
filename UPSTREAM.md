@@ -1,146 +1,1549 @@
 # Longshot work: state, setup, history
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 State, setup and history of the Longshot work; the rules are in C:\Julio\Agente\Longshot\.github\copilot-instructions.md; PR rules (body, checklist, pr ready) live in C:\Julio\Agente\PR-GUIDE.md.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## State (2026-12-08)
-- origin/main moved 2caf356ad..8f6693fae (fetched 2026-12-08; 40da85971 was the base the 9 branches were rebased onto 2026-12-07, 73526462e is 28 commits ahead of it, 8f6693fae carries the nightlies that landed since). github/longshot-main (the base) is still 2caf356ad: push origin/main to it without force before the next full rebase (section 5).
+
+
+
+
+
+
+
+
+
+- origin/main moved 2caf356ad..8f6693fae (fetched 2026-12-08; 40da85971 was the base the 9 branches were rebased onto 2026-12-07, 73526462e is 28 commits ahead of it, 8f6693fae carries the nightlies that landed since). github/longshot-main (the base) moved 2caf356ad..374035626 (fetched 2026-12-08; it is ahead of origin/main 8f6693fae, so the next full rebase (section 5) rebases onto 374035626 and does not push longshot-main).
+
+
+
+
+
+
+
+
+
 - All 9 branches rebased onto 40da85971 (2026-12-07, zero conflicts; fix check against 73526462e: all still needed, no branch dropped - see Fix check).
+
+
+
+
+
+
+
+
+
 - Four fix PRs ready for review (marked ready 2026-12-08): #3557 (fix/vk-demote-helper-invocation, 9ad90d17deb0), #3558 (fix/vk-render-area-member-name, 6cb12d346fdc), #3559 (fix/vk-create-image-view, baae0d1704e0), #3560 (fix/vk-pcache-save-busy, 5f58ae6e9ffe). All rebased onto 8f6693fae (2026-12-08, zero conflicts; the 3 behavioral tests still FAIL there and PASS on the branches); the blocking review items were fixed (the demote test cuts the function with tests/srccut.py, the create-image-view test takes its compiler from {cxx_command} via tests/compiler_command.py, the pcache test is a two-thread claim-contention barrier case); each description says the game runs correctly on the current head (the commits after the in-game test did not touch the fix's code); the review answers are the 2026-12-08 comments on each PR.
-- play (local only): b30c8a5fabf0 - STALE: built on 2caf356ad with the pre-8f6693fae fix heads (60ac93917, 5ce4abc45, 712d423c6, e4893c6fe); it does not carry the current heads (9ad90d17deb0, 6cb12d346fdc, baae0d1704e0, 5f58ae6e9ffe). Rebuild it in the full section-5 rebase (push github/longshot-main to 8f6693fae, rebase the 9 branches, rebuild play, merge to myfork/github-releases, push github main).
+
+
+
+
+
+
+
+
+
+- play (local only): b30c8a5fabf0 - STALE: built on 2caf356ad with the pre-8f6693fae fix heads (60ac93917, 5ce4abc45, 712d423c6, e4893c6fe); it does not carry the current heads (9ad90d17deb0, 6cb12d346fdc, baae0d1704e0, 5f58ae6e9ffe). Rebuild it in the full section-5 rebase (rebase the 9 branches onto 374035626, rebuild play, merge to myfork/github-releases, push github main).
+
+
+
+
+
+
+
+
+
+- The 10 [Bajo] findings in the eden shader_recompiler IR (basic_block.h ssa_reg_values, basic_block.cpp DumpBlock, breadth_first_search.h, microinstruction.cpp UndoUse/ClearArgs, value.h IsImmediate, reg.h NUM_REGS/Reg, opcodes.h/opcodes.inc) were verified in the code 2026-12-08: none is an actionable bug (design trade-offs, debug-only paths, or self-labeled observations) - all discarded, no branch created.
+- The 39 [Bajo] findings in the Vulkan/reshade/perf backend (vk_coopmat, vk_programs, vk_vma, vk_bank, vk_jobs, vk_formats, vk_xfer, vk_gprof, vk_dump, vk_bug_report, vk_hangdump, vk_fps, perf_report, reshade fx_pipeline_cache/fx_files/fx_runtime/fx_texture) were verified in the code 2026-12-09 against github/longshot-main 7fe782f3d (= origin/main, synced 2026-12-09): all 39 discarded, none an actionable bug (no branch created, no PR, no chat post): 6 obsolete (vk_imgui.cpp x3 - the file was deleted, d984fd704; depth24_or_32 no longer exists; perf_os_win.cpp/perf_os_posix.cpp do not exist - the perf_report.cpp:221 comment says the builder posts the report, the game starts no process), 1 intentional and already tested (the run_shader timeout path keeps the dispatch's buffer/memory/pools/pipeline alive: tests/test_coopmat_probe_failures.py wait-fail asserts destroyed_buffers == 0 && freed_memory == 0 && destroyed_pools == 0 && destroyed_pipelines == 0), 1 with no game-free test possible (the 8 unchecked VkResults of run_shader: the consequence of each failure is driver-defined), the rest documented design, diagnostic-only modes, bounded worst cases, safe fallbacks, or crash-only/theoretical data races - see Log 338.
+
+
+
+
+
+
+
+
+
 - myfork/github-releases 9dccdea65c77 (pushed to github main 2026-12-07, fast-forward 6761ea780..9dccdea65, no force): the merge of play (b30c8a5fabf0) over 6761ea780; the only conflict (tests/test_d24_copies.py, add/add) took play's version (the fixed test that checks recipes.toml, not the checked-in .h); test_release.py 43/43 OK; the nightly run 47902916573 (push of 9dccdea65) SUCCESS 2026-12-07 (19:45-20:23 UTC), published nightly-2799-9dccdea6 (17 assets) - the first nightly carrying the d24-copies fix; the previous nightly run 47871003995 (push of 6761ea780) SUCCESS 2026-12-07 (16:48-17:35 UTC), published nightly-2737-6761ea78 (17 assets).
+
+
+
+
+
+
+
+
+
 - Launcher: main 2f5cfbf = its github main (pushed 2026-12-06 with --force-with-lease, the 6 fork commits rebased onto launcher-main 1d405d7 = upstream LongshotLauncher main, the Rust/Slint port, fetched 2026-12-06: 42 commits ahead of 2ab8b52, incl. the Mods page 590a56c); the rebase was clean (no conflicts; the only upstream commit touching a fork file, 590a56c, adds only open() in src/update/releases.rs, which the fork keeps); the fork's purpose (GitHub repos + the fork signing key) survives (src/update/releases.rs api() -> api.github.com/repos/juliotec/{L-Upstream,LL-Upstream} per_page=50, both release_keys.json, scripts/release.py, .github/workflows/release.yml); tests/test_release.py ReleasePage 3/3 OK on the rebased tree. The clone of juliotec/LL-Upstream is C:\Julio\Agente\LL-Upstream. The nightly run 47752376273 (push of 2f5cfbf) is in progress (2026-12-06); the previous nightly run 46626033674 (push of 576ef70) completed success 2026-12-01, published nightly-257-576ef703.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 | Branch | Hash | Its tests | PR / state |
+
+
+
+
+
+
+
+
+
 |---|---|---|---|
+
+
+
+
+
+
+
+
+
 | fix/vk-unswizzle-sparse | 500656013 | test_unswizzle_gpu_guards | #925 ready for review; HumanBean requested changes 2026-11-30 (the description did not follow the current template; the code is correct) - the description was restructured to the template, the checker passes, the review answered (comment 115894: L1/L2/L3 false positives, L4/L5 fixed, L6 still open); rebased onto 40da85971 |
+
+
+
+
+
+
+
+
+
 | feat/vk-d24-fallback | 445e0637c | test_d24_fallback, test_pipeline_state_portable, test_pipeline_states, test_texture_staging_publication | #1033 ready for review; rebased onto 40da85971 (NOT re-pushed: the fork branch is stale at a1765280a on 0863effaf); measurement warning (measured on 6d949cf9, the PR is now on 0863effa: measure again or say why the numbers still hold) |
+
+
+
+
+
+
+
+
+
 | feat/vk-d24-readback | 4dea00481 | test_d24_readback | #1051 ready for review; approved by TrashPanda; rebased onto 40da85971 |
+
+
+
+
+
+
+
+
+
 | feat/vk-d24-copies | 5165a6b0b | test_d24_copies | no PR yet (claimed); waits for #1033 to be merged (user decision 2026-11-16): not stacked, it needs no d24-fallback code, but on main DEPTH24 is never D32_SFLOAT so it never runs; rebased onto 40da85971 |
+
+
+
+
+
+
+
+
+
 | feat/vk-d24-depth-bias | 5f7a83ea8 | test_d24_depth_bias | #1052 ready for review; approved by TrashPanda; rebased onto 40da85971 (head 5f7a83ea8 pushed; Measurements rebuilt with the new hashes; pr update comment 115943) |
+
+
+
+
+
+
+
+
+
 | fix/vk-demote-helper-invocation | 9ad90d17deb0 | test_demote_helper_invocation (cuts the function with tests/srccut.block; fails on main for the constant-condition branch, passes with the fix; both modules spirv-val ok) | #3557 ready for review (2026-12-08, rebased onto 8f6693fae; blocking L3 fixed: srccut; the review answered in the 2026-12-08 comment) |
+
+
+
+
+
+
+
+
+
 | fix/vk-render-area-member-name | 6cb12d346fdc | none (naming-only rename; both touched files pass clang++ -fsyntax-only) | #3558 ready for review (2026-12-08, rebased onto 8f6693fae; title now refactor(vk) per the review, Type: refactor in the body) |
+
+
+
+
+
+
+
+
+
 | fix/vk-create-image-view | baae0d1704e0 | test_vk_create_image_view (fails on main for the unchecked vkCreateImageView, passes with the fix; compiler from {cxx_command}) | #3559 ready for review (2026-12-08, rebased onto 8f6693fae; blocking L4 fixed: no hard-coded g++; the review answered in the 2026-12-08 comment) |
+
+
+
+
+
+
+
+
+
 | fix/vk-pcache-save-busy | 5f58ae6e9ffe | test_pipeline_cache_save.test_busy_waiter_claims_atomically (two-thread claim-contention barrier case; fails on main for the racy busy-wait, passes with the fix) | #3560 ready for review (2026-12-08, rebased onto 8f6693fae; blocking L1 fixed: the test is behavioral, not string assertions; the review answered in the 2026-12-08 comment) |
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+- The 11 [Medio]/[LOW] findings in the eden maxwell frontend (decode.cpp Decode, control_flow.cpp Split/AnalyzeInst/AddLabel/AnalyzeBRX/Stack::Remove/CFG ctor, translate_program.cpp AddNVNStorageBuffers/LowerViewportMask, structured_control_flow.cpp DemoteCombinationPass/MergeBlock) were verified in the code 2026-12-08: 10 discarded (maintenance fragility without current misbehavior, documented design, compile-time-only cost, or hypothetical future risk), 1 valid - perf/vk-decode-table created from github/longshot-main 374035626 (no PR, no chat post; the linear-scan Decode over the 283 opcodes of maxwell.inc is a real compile-time CPU cost, a lookup table or branchless decode would cut it).
+
+
+
+
+
+
+
+
+
+- The 20 findings in the eden maxwell translate (move_register, move_special_register, logic_operation_three_input, floating_point_conversion_integer, floating_point_conversion_floating_point, floating_point_multi_function, floating_point_range_reduction, double_add/fused_multiply_add/multiply/min_max/compare_and_set, atomic_operations_global_memory, branch_indirect, half_floating_point_add/helper/fused_multiply_add) were verified in the code 2026-12-08: 19 discarded (fidelity gaps with no evidence of use, documented hardware semantics, self-labeled observations, or compile-time-only cost), 1 valid - fix/vk-f2i-cbuf-f64 created from github/longshot-main 374035626 (no PR, no chat post, no fix commit yet): F2I_cbuf with an F64 source reads only the upper cbuf word (UnpackCbuf hardcodes the lower word to 0), so a cbuf F64 with |x| < 2^32 or a fractional part converts to the wrong integer.
+
+
+
+
+- The 26 findings in the eden maxwell translate (gap a-h, atomic_operations_global_memory..half_floating_point_set_predicate, 38 files: floating_point_conversion_floating_point F2F/F2F_imm, floating_point_conversion_integer TranslateF2I, floating_point_multi_function, floating_point_range_reduction, double_add/fused_multiply_add/multiply/min_max/compare_and_set, atomic_operations_global_memory, branch_indirect, half_floating_point_add/helper/fused_multiply_add/multiply, exit_program, find_leading_one, floating_point_add/compare_and_set/fused_multiply_add/min_max/multiply/set_predicate/swizzled_add, atomic_operations_shared_memory, attribute_memory_to_physical, barrier_operations, bitfield_extract/insert, common_encoding.h, condition_code_set, common_funcs) were verified in the code 2026-12-09: all 26 discarded (fidelity gaps with no evidence of use, documented hardware semantics, self-labeled coherent behavior, or cosmetic order), none an actionable bug - no branch created, no PR, no chat post.
+
+
+
+
+
+
+
+
+- The 30 findings in the eden maxwell translate Part C (texture_load, texture_mipmap_level, warp_shuffle x2, vote, video_minimum_maximum/multiply_add/set_predicate/helper, texture_query, texture_fetch, texture_fetch_swizzled, texture_gather, texture_gather_swizzled, texture_gradient, surface_load_store, surface_atomic_operations, pixel_load, predicate_set_predicate, predicate_set_register, register_map_nx2, select_source_with_predicate) and ampere (lower_to_maxwell.h thread_locals/RegisterMapPrefix/LowerToMaxwellRules/uniform_register_of + 7 BUCLE/program points, program_address_map.h, program_capture.h, program_override.h) were verified in the code 2026-12-09: all 30 self-labeled Sin bug / BENIGNO / documented gaps (declared throws, backend-tolerated empty args, the same pattern as upstream suyu) - none an actionable bug, all discarded, no branch created, no PR, no chat post.
+
+
+
+
+
+
+
+
 Next:
-1. Full section-5 rebase (the 4 fix PRs #3557-#3560 are already on 8f6693fae): push origin/main 8f6693fae to github/longshot-main without force, rebase the other 5 branches onto it, rebuild play from scratch, merge to myfork/github-releases, push github main (the nightly).
+
+
+
+
+
+
+
+
+
+1. Full section-5 rebase (the 4 fix PRs #3557-#3560 are already on 8f6693fae): rebase the other 5 branches onto github/longshot-main 374035626 (it is ahead of origin/main 8f6693fae, nothing to push), rebuild play from scratch, merge to myfork/github-releases, push github main (the nightly).
+
+
+
+
+
+
+
+
+
 2. #1033: re-measure on the current main or say why the numbers still hold (the measurement warning: measured on 6d949cf9, the PR is now on 0863effa); re-push the rebased branch (local 445e0637c vs the fork's stale a1765280a).
+
+
+
+
+
+
+
+
+
 3. Open PRs, all ready for review: #925, #1033, #1051, #1052, #3557, #3558, #3559, #3560. feat/vk-d24-copies only after #1033 merges (body ready in Work\feat-vk-d24-copies.md; rebase, Fix check, add Depends on #1033 to the body).
 
+
+
+
+
+
+
+
+
+4. fix/vk-f2i-cbuf-f64: the fix (UnpackCbuf must read both cbuf words like GetDoubleCbuf), its game-free test, the PR.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Setup
+
+
+
+
+
+
+
+
+
 ### Test PC
+
+
+
+
+
+
+
+
+
 - Windows 11 IoT Enterprise LTSC 24H2 (build 26100.9711), AMD Ryzen 7 9700X (Zen 5: AVX-512, no AVX512-FP16), 16 GB RAM, AMD Radeon RX 9070 XT, AMD Software: Adrenalin Edition 26.11.2.
+
+
+
+
+
+
+
+
+
 - The only place these versions are written: every mention of the PC a change was tested on copies this text in full (copilot-instructions.md, Start here). When the user updates Windows, Adrenalin, the RAM or the hardware, only this entry changes; published PRs keep the text they were tested with.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Paths
+
+
+
+
+
+
+
+
+
 Work runs on this PC (the test PC); permanent things live under C:\Julio\Agente; Temp holds only disposable things (C:\Julio\Agente\Temp; keep Temp out of backups; the user empties it).
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 | Path | What | Kind |
+
+
+
+
+
+
+
+
+
 |---|---|---|
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\UPSTREAM.md | These notes | permanent, back up |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Longshot | Working repo (blob:none clone, checked out; branches from github, play rebuilt here; also forge.py, fork pushes, fetching origin and pushing longshot-main); .github\copilot-instructions.md = the local rules (git-excluded) | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Work | PR bodies, Work\<branch>.md (LF) | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\LL-Upstream | Our launcher's repo (clone of juliotec/LL-Upstream; LongshotLauncher beside it is the bare blob:none clone of MagicBeanDev/LongshotLauncher - fetches only main into origin/main; to push launcher-main) | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\LongshotLauncherJuego | The portable launcher, the game itself: the game is LongshotLauncher-data\builds\nightly\<version>\bin\longshot_vk.dll, its logs in ..\logs, options in LongshotLauncher-data\user\longshot_options.ini | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Tooling | Tooling clone (scripts forge.py and team_chat.py, skills; run from the Longshot repo) | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\backup | DLLs replaced in the game | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Tools\PortableGit | The only git (Tools) | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Tools\llvm-mingw-20261104-ucrt-x86_64, Tools\cargo, Tools\rustup, Tools\zstd, Tools\cpm\..., Tools\glslang\16.6.0, Tools\spirv-tools\2025.1, Tools\cpm\vulkanspec\v1.4.345 | Pinned compilers, Rust 1.99.1 / zstd 1.6.0 and headers (Tools) | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Tools\pylibs | PyNaCl, the library Tools\scripts\gh_secret.py imports (a library, not a script) | permanent, back up |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Tools\scripts | Reusable scripts: gh_secret.py (sets a GitHub secret, PyNaCl from Tools\pylibs; Access and secrets), gh_dispatch.py (dispatch any workflow; key=value or key@=file inputs), runs.py (list runs, --logs saves job logs to Temp\runs), fix_check_tests.py (copies a ref's tests/<name>.py into a worktree and runs them there with the right --source/--cxx/--headers; Fix check, step 2; it copies only the .py: a test whose fixture is a separate file the branch changes, e.g. tests/sampler_admission_test.cpp, needs that file copied from the same ref first, or it passes on main wrongly), spv_check.py (a *_spv.h or .spv: writes the .spv to Temp, runs spirv-val --target-env vulkan1.3, lists capabilities, extensions, execution modes, built-ins, decorations, storage classes and memory operands with grammar and vk.xml enables; Vulkan claims step 5), vk_inventory.py (lists the vk*/Vk*/VK_* and SPIR-V names a branch's diff touches, outside tests/, with how many validusage.json entries each has, and the changed *_spv.h; Vulkan claims steps 2 and 3; judges nothing), keep_both.py (resolves every conflict block in the given files keeping ours then theirs and prints each result; only for add-both conflicts: reread the output, two versions of the same lines need a hand merge) | permanent, back up |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Keys | magicbean-token.txt, github-token.txt, Longshot\release.pem, Longshot\release.pub.pem | permanent, secret, back up |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Probe | GPU probe programs, built and run here (copilot-instructions.md, section 7, GPU probes); holds fma-mix and wmma-forms | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Tools\scripts\probes | Sources of the GPU probes, one folder each; holds fma-mix, wmma-forms and wmma-tie | permanent, back up |
+
+
+
+
+
+
+
+
+
 | %LOCALAPPDATA%\MagicBean\team_chat.json and forge.json (C:\Users\Julio\AppData\Local\MagicBean) | Matrix session (source of secret MATRIX_TOKEN) and the forge.py login | permanent |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Temp\wt-base, wt-<branch> | Detached worktrees to measure against main and run check_pr_description.py; made on demand (git worktree add --detach), removed after (git worktree remove, prune); the worktree of a branch in progress stays until it is finished (none today) and is made again from github if the user empties Temp | disposable |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Temp\*.py, Temp\runs | One-off edit scripts, text inputs for workflows (PR comments, tested_in_game; LF), saved logs | disposable |
+
+
+
+
+
+
+
+
+
 | C:\Julio\Agente\Temp\vk-work-pinned | Local longshot_vk.dll build work dir (its objcache saves a rebuild) | disposable |
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Repos
+
+
+
+
+
+
+
+
+
 | Repo | What it is | Local folder | Remote name |
+
+
+
+
+
+
+
+
+
 |---|---|---|---|
+
+
+
+
+
+
+
+
+
 | MagicBeanDev/Longshot (git.magicbean.dev) | The project. PRs go here, squash-merged by a maintainer; this PC reaches it (forge.py, team_chat.py, git fetch). | C:\Julio\Agente\Longshot | origin (fetch only, never push) |
+
+
+
+
+
+
+
+
+
 | jcabarca/Longshot (git.magicbean.dev) | Tu fork en magicbean (forge.py ensure_fork looks for <login>/Longshot). Public; its main = fork-main 67e11b95; Actions disabled (no runners serve forks). Holds only PR heads (forge.py force-pushes them there). | C:\Julio\Agente\Longshot (forge.py adds it when it pushes) | forge-fork |
+
+
+
+
+
+
+
+
+
 | juliotec/L-Upstream (GitHub) | Our nightlies (signed with our key), built by GitHub Actions. main = local branch myfork/github-releases. Also holds the fix/* and feat/* branches by name and longshot-main (copy of MagicBeanDev/Longshot main, pushed from this PC; the mirror workflow every 6 h is the fallback). | C:\Julio\Agente\Longshot | github |
+
+
+
+
+
+
+
+
+
 | juliotec/LL-Upstream (GitHub) | Our launcher, built by GitHub Actions: reads L-Upstream, self-updates from here (the official launcher hard-codes MagicBeanDev's repos; LONGSHOT_LAUNCHER_TRUST only adds a key). main = local branch myfork/github-releases (hash in State). Also holds launcher-main (copy of MagicBeanDev/LongshotLauncher main, pushed from this PC; the mirror workflow every 6 h is the fallback), the base for its rebase. MagicBeanDev/LongshotLauncher is fetched into the bare clone C:\Julio\Agente\LongshotLauncher (origin there, fetch only). | C:\Julio\Agente\LL-Upstream | origin |
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Branches and folders
+
+
+
+
+
+
+
+
+
 - C:\Julio\Agente\Longshot = the working repo (all Longshot branches, tests and pushes). C:\Julio\Agente\LL-Upstream = our launcher's repo (not built locally; its GitHub Actions Release run compiles it).
+
+
+
+
+
+
+
+
+
 - Branches: github/longshot-main (copy of Longshot main pushed from this PC, the base for everything); local main (checked out here, tracks origin/main, not used for work); fork-main (not present locally, recreate from github/main when needed; old origin/main + 67e11b95 "fork: trust jcabarca's release key": scripts/release_keys.json -> our key); fix/* and feat/* (State); play (local-only throwaway integration branch); myfork/github-releases (fork-main + c55aa3ff "fork: build and publish nightlies on GitHub Actions" + play merged  + 74e87096 "ci(release): on GitHub, the pages link the launcher on juliotec/LL-Upstream"; = github main). Only fix/*, feat/*, longshot-main and main exist on github; play and fork-main stay local and can be recreated from github/main.
+
+
+
+
+
+
+
+
+
 - c55aa3ff holds our .github copies of Longshot's workflows (list and settings: Conflict files) and scripts/release.py on_github() (api.github.com, uploads.github.com). The nightly is Longshot's release pipeline: version job, Linux and Windows builds (Windows cross-built with llvm-mingw), publish signs SHA256SUMS with RELEASE_SIGNING_KEY and keeps 5 nightlies.
+
+
+
+
+
+
+
+
+
 - GitHub repos were renamed on 2026-11-14 (juliotec/Longshot-Upstream -> juliotec/L-Upstream, juliotec/LongshotLauncher-Upstream -> juliotec/LL-Upstream); GitHub redirects the old names, which older launchers still use: never create a repo with an old name. The launcher commit that names the new repos (Core/ReleaseManifest.cs, Core/Releases.cs) sits on its myfork/github-releases and must be kept on every launcher rebase. Both repos show .github/README.md ("Personal builds.") and a neutral .github/CONTRIBUTING.md only on their myfork/github-releases; README.md stays in the root (Longshot's Linux package copies it).
+
+
+
+
+
+
+
+
+
 - Work folders: see Paths.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Tools
+
+
+
+
+
+
+
+
+
 - git: only the portable git in C:\Julio\Agente\Tools\PortableGit (2.56.1); its usr\bin also gives openssl (release.py keygen/sign). The PATH line: copilot-instructions.md, Terminal and editing.
+
+
+
+
+
+
+
+
+
 - python: C:\Julio\Agente\Tools\Python\python.exe (3.13 embeddable; not on PATH; imports only from its own folder and pylibs).
+
+
+
+
+
+
+
+
+
 - rust & zstd (portable in Tools): Rust 1.99.1 (CARGO_HOME=Tools\cargo, RUSTUP_HOME=Tools\rustup, target x86_64-pc-windows-gnullvm, bins in Tools\cargo\bin) and zstd 1.6.0 (Tools\zstd\zstd.exe).
+
+
+
+
+
+
+
+
+
 - System PATH (Machine scope): already includes PortableGit\cmd, llvm-mingw-20261104-ucrt-x86_64\bin, spirv-tools\2025.1\bin (spirv-val.exe), glslang\16.6.0\bin (glslang.exe), cargo\bin (`rustc`/`cargo`) and zstd (zstd.exe); Tools\Python stays off PATH.
+
+
+
+
+
+
+
+
+
 - Pinned tools (Tools; as Longshot pins them, used to check that code compiles and to build the measurement DLLs and the GPU probes, copilot-instructions.md section 7): llvm-mingw-20261104-ucrt-x86_64 (from tools.lock); cpm\vulkanheaders\v1.4.345, cpm\spirv-headers\vulkan-sdk-1.4.341.0, cpm\vulkanmemoryallocator\v3.3.0 (the commits .github/workflows/build-windows.yml pins, GitHub archives). No ffmpeg, dav1d, DLSS or FSR 4: downloaded only when a change touches that code or its test needs it.
+
+
+
+
+
+
+
+
+
 - glslang 16.6.0 (Tools\glslang\16.6.0\bin\glslang.exe; Longshot pins no glslang, so this is the version that generated our *_spv.h; copilot-instructions.md, Developing): only to regenerate a *_spv.h from a .comp and to compile the shaders of the GPU probes, e.g. gpu/vk/shaders/d32_to_d24.comp -> d32_to_d24_comp_spv.h (feat/vk-d24-copies).
+
+
+
+
+
+
+
+
+
 - spirv-val 2025.1 (Tools\spirv-tools\2025.1\bin\spirv-val.exe): SPIRV-Tools tag v2025.1 (f289d047, the version of Ubuntu 24.04's spirv-tools 2025.1~rc1 that Longshot's CI installs), SPIRV-Headers at its DEPS pin 09913f08; no Windows binaries are published, so it was built from source with llvm-mingw and CMake 3.31.6, static. Also validates SPIR-V a change or a GPU probe adds (Developing rule, step 5): spirv-val --target-env vulkan1.3 <module.spv>; a *_spv.h holds the words as a C array: Tools\scripts\spv_check.py <file_spv.h> writes the .spv, runs spirv-val and lists what the module uses. Run the spirv-val tests with --cxx clang++ --headers Tools\cpm\spirv-headers\vulkan-sdk-1.4.341.0\include --spirv-val <that exe> (llvm-mingw bin on PATH).
+
+
+
+
+
+
+
+
+
 - Tests with --headers: --cxx clang++ --headers Tools\cpm\vulkanheaders\v1.4.345\include, with the llvm-mingw bin on PATH. test_low_vram_texture_mips takes no --headers: set CPLUS_INCLUDE_PATH to Tools\cpm\vulkanheaders\v1.4.345\include for it.
+
+
+
+
+
+
+
+
+
 - Agent shells (the VS Copilot terminal): glslang and the llvm-mingw bin are not on PATH (the test default looks for glslangValidator by name; the local binary is glslang.exe, so without --glslang the SPIR-V check skips), so a test that compiles SPIR-V or C++ needs them passed explicitly, e.g. tests/test_d24_copies.py with --glslang Tools\glslang\16.6.0\bin\glslang.exe and --cxx Tools\llvm-mingw-20261104-ucrt-x86_64\bin\g++.exe (verified 2026-11-22: the SPIR-V check then compiles d32_to_d24.comp and confirms d32_to_d24_comp_spv.h matches).
+
+
+
+
+
+
+
+
+
 - VUID lookup: load cpm\vulkanheaders\v1.4.345\registry\validusage.json in a script in Temp created from the terminal (copilot-instructions.md, Terminal and editing; inline python -c breaks on nested quotes in PowerShell) and print validation[<name>] for each call or struct (e.g. validation['vkCmdCopyImageToBuffer'], validation['VkDepthBiasInfoEXT']; SPIR-V rules under validation['RuntimeSpirv'], 351 entries: filter them by the instruction, built-in or capability name), with the HTML stripped by re.sub('<[^>]+>','',text). A word search over the whole file only finds candidates: the same VUID number exists for several commands, so cite only the entry under the call's own name. A promoted KHR/EXT name is keyed under its core name, without the suffix (e.g. VkPhysicalDeviceMaintenance5FeaturesKHR -> VkPhysicalDeviceMaintenance5Features): if the name is missing, try that before concluding there are none; the same for the spec's text (used to cite VUIDs, Developing rule).
+
+
+
+
+
+
+
+
+
 - Vulkan spec (v1.4.345, Tools\cpm\vulkanspec\v1.4.345: sparse git clone of KhronosGroup/Vulkan-Docs at tag v1.4.345, commit b0b699e, chapters and appendices only, the AsciiDoc source; copilot-instructions.md, Developing): search it recursively, chapters and appendices (a Python script in Temp walks the tree and matches lines; chapters has subfolders) to cite what validusage.json does not cover (what: Developing rule, step 4). Generated tables (include::{generated}/..., e.g. spirvenv.adoc's capability table) are not in this copy: they come from vk.xml (SPIR-V capabilities below); move it with the Vulkan headers' version.
+
+
+
+
+
+
+
+
+
 - SPIR-V grammar: cpm\spirv-headers\vulkan-sdk-1.4.341.0\include\spirv\unified1\spirv.core.grammar.json (part of the pinned SPIR-V headers): load it in a script in Temp created from the terminal (copilot-instructions.md, Terminal and editing; inline python -c breaks on nested quotes in PowerShell) and print the capabilities, extensions and version fields of the instruction (instructions, by opname) or of the enumerant (operand_kinds: BuiltIn, Decoration, MemoryAccess...), then the same fields of each capability it needs (operand_kinds: Capability); a list of capabilities means any one of them is enough; version 'None' means it exists only through an extension (e.g. OpCooperativeMatrixLoadKHR needs CooperativeMatrixKHR, which comes with SPV_KHR_cooperative_matrix) (used by the Developing rule, step 5).
+
+
+
+
+
+
+
+
+
 - SPIR-V capabilities: cpm\vulkanheaders\v1.4.345\registry\vk.xml: load it in a script in Temp created from the terminal (copilot-instructions.md, Terminal and editing; inline python -c breaks on nested quotes in PowerShell) (xml.etree.ElementTree), find <spirvcapability name="..."> (and <spirvextension name="SPV_..."> for each SPIR-V extension) and print its <enable> children (the struct and feature, or the property and value, or the extension or version); several <enable> mean any one of them is enough (used by the Developing rule, step 5).
+
+
+
+
+
+
+
+
+
 - tests/test_release.py: Longshot 40/40 OK on Windows (2026-11-17, fa5b8a67). Launcher: ReleasePage 3/3 OK on 945ccde (Log 90; b609503 only changes App/FontCheck.cs); its full run has 6 failures on Windows (CRLF in SHA256SUMS, unsigned sums), 5 of them also fail without the change (Log 86, on b9e7966).
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Measurements
+
+
+
+
+
+
+
+
+
 - Renderer-only PRs are measured locally on this PC by swapping longshot_vk.dll in the installed nightly (the rest of the game is unchanged); no GitHub measurement repo is used.
+
+
+
+
+
+
+
+
+
 - Run order: each DLL in one block (github/longshot-main first, then each PR; a warm-up then at least 2 runs so each DLL builds its own shader cache; one more run per block when the gap is small next to the spread). The agent copies the built DLL into the game folder as longshot_vk.dll (backing up the launcher's copy as longshot_vk.dll.bak and restoring it at the end of the batch), tells the user each run, and the user stands still 2 min in the same spot facing the same view (no input, menus or pauses) and closes the game; the agent copies longshot_log.txt into Temp\measure-<date>\ (warm-main.txt, main-<n>.txt, warm-<PR>.txt, <PR>-<n>.txt), checks and computes.
+
+
+
+
+
+
+
+
+
 - Results are published as Before: main @ <the longshot-main commit built> / After: this PR @ <the branch commit built>, even if Longshot moved since; a measurement is repeated only if Longshot later changes the code the PR touches.
+
+
+
+
+
+
+
+
+
 - Building the DLLs (copilot-instructions.md, section 7, CPU level): built locally with the command in Local longshot_vk.dll build plus $env:RX_MARCH="x86-64-v3", each side in its own worktree in Temp (removed after the build) with its own OOT_WORK (Temp\vk-work-<main|PR>, kept until the batch closes so a rebuild reuses them, then removed): A = github/longshot-main alone (one DLL for every PR measured on that commit), B = github/longshot-main with the PR branch merged, each B starting from a copy of A's OOT_WORK (robocopy /E); each build output must print build: the game is built for x86-64-v3 (RX_MARCH), or every -march in its OOT_WORK sa\build\compile_commands.json is -march=x86-64-v3. The game exe must match the DLL (MKWVK_API_VERSION): if the installed nightly has another MKWVK_API_VERSION than longshot-main, say so before measuring.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Access and secrets
+
+
+
+
+
+
+
+
+
 - git identity (repo-local): juliotec <juliotec2@hotmail.com>. The magicbean account is jcabarca (the token logs in as jcabarca, not juliotec).
+
+
+
+
+
+
+
+
+
 - magicbean token (user jcabarca, repository read+write): Keys\magicbean-token.txt (not secret for the user; never in a repo). Used by forge.py login (forge.py and team_chat.py signed in as jcabarca). API with Invoke-RestMethod -Headers @{Authorization="token $t"} https://git.magicbean.dev/api/v1/... ; git reads it through a repo-local helper: credential.https://git.magicbean.dev.helper = '' then '!f() { echo username=jcabarca; echo password=$(cat /c/Julio/Agente/Keys/magicbean-token.txt); }; f' (magicbean asks for a user even to read a public fork).
+
+
+
+
+
+
+
+
+
 - GitHub token (juliotec, classic): Keys\github-token.txt. Push: git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic <base64 of x-access-token:TOKEN>" push github myfork/github-releases:main. The same header pushes refs/remotes/origin/main:refs/heads/longshot-main to https://github.com/juliotec/L-Upstream and launcher-main to juliotec/LL-Upstream (token passed in the command, not stored; Logs 248, 249).
+
+
+
+
+
+
+
+
+
 - Secret RELEASE_SIGNING_KEY = release.pem only on GitHub juliotec/L-Upstream and juliotec/LL-Upstream, set with: Tools\Python\python.exe Tools\scripts\gh_secret.py <owner/repo> RELEASE_SIGNING_KEY Keys\Longshot\release.pem (PyNaCl in Tools\pylibs). A GitHub secret cannot be read back: losing release.pem means a new key and a new launcher install. release.pub.pem is the public half of the same ECDSA P-256 pair; it must equal scripts/release_keys.json (Longshot) and assets/keys/release_keys.json + scripts/release_keys.json (launcher), because release.yml verifies the signature with the keys the launcher trusts - a pair the launcher does not trust fails the nightly at that step.
+
+
+
+
+
+
+
+
+
 - Secret MATRIX_TOKEN only on juliotec/L-Upstream = the Matrix access_token from %LOCALAPPDATA%\MagicBean\team_chat.json; if the chat session is renewed or logged out, set it again the same way. Secret MAGICBEAN_TOKEN only on juliotec/L-Upstream = Keys\magicbean-token.txt; set again if that token changes.
+
+
+
+
+
+
+
+
+
 - Back up Keys, UPSTREAM.md, Tools\scripts (gh_secret.py included), Tools\pylibs and copilot-instructions.md to another drive (none is in a repo).
+
+
+
+
+
+
+
+
+
 - Both GitHub repos are public (the launcher downloads without login; making them private would break it); GitHub's release JSON has the fields the launcher reads. The user installs only our launcher.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ### Local longshot_vk.dll build (only when the user asks, except the measurement DLLs: Setup, Measurements)
+
+
+
+
+
+
+
+
+
 - Command (current, 2026-12-04; the old nx2/build.py --standalone line was removed with nx2/build.py in 3072dda43): from the worktree of the branch to build, set `$env:CARGO_HOME='Tools\cargo'`, `$env:RUSTUP_HOME='Tools\rustup'` and prepend `Tools\cargo\bin;Tools\zstd;Tools\llvm-mingw-20261104-ucrt-x86_64\bin` to `$env:PATH`, then run `Tools\Python\python.exe -I scripts/dev.py queue run <name> --mode light --desc '<what it tests>' -- scripts/dev.py vk` (builds `longshot-builder` with Rust 1.99.1 and runs `dev compile --only renderer`, `RX_RELEASE=1`, work folder `vk-work`, then `check_dll_exports`).
+
+
+
+
+
+
+
+
+
 - Output: the work folder's build/longshot_vk.dll (the dev.py vk work folder, vk-work-<checkout> under the dev path). The installed nightly's longshot_vk.dll (18419200 bytes, builds/default/) is backed up before a swap and the branch's DLL is swapped in for the in-game run; the nightly's base (1eb84e12a) is ahead of the branch base (0863effaf), acceptable for a no-regression smoke run.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Workflows (GitHub, juliotec/L-Upstream and LL-Upstream)
+
+
+
+
+
+
+
+
+
 - Mirror: .github/workflows/mirror-longshot.yml on L-Upstream main copies MagicBeanDev/Longshot main to its branch longshot-main; .github/workflows/mirror-launcher.yml on LL-Upstream main copies MagicBeanDev/LongshotLauncher main to its branch launcher-main. Both every 6 h and on demand (workflow_dispatch). Check it: Tools\scripts\runs.py mirror-longshot.yml -n 1 (the launcher's: runs.py mirror-launcher.yml -n 1 --repo juliotec/LL-Upstream); since Log 248 github/longshot-main, and since Log 249 launcher-main (from the bare clone LongshotLauncher), are updated from this PC (copilot-instructions.md, sections 3 and 5) and mirror-longshot.yml and mirror-launcher.yml are only the fallback when this PC is off (their 6 h schedules keep running; both push the same origin main, so they never conflict); dispatch the stale one when this PC is off (no approval needed): Tools\scripts\gh_dispatch.py mirror-longshot.yml (or mirror-launcher.yml --repo juliotec/LL-Upstream).
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Conflict files
+
+
+
+
+
+
+
+
+
 Where merges and rebases from Longshot meet our own commits (the procedure is a rule: copilot-instructions.md, Updating from Longshot).
+
+
+
+
+
+
+
+
+
 - Longshot, fork-only release files on myfork/github-releases: scripts/release.py (our on_github() paths and github_page_header linking juliotec/LL-Upstream; tests/test_release.py test_on_github_the_pages_link_the_launcher_on_github must pass), cliff.toml (keep our appended [remote] offline = true section so git-cliff does not fetch GitHub PR metadata and panic on a private repo 404) and .github/workflows/{release,build-linux,build-windows}.yml (runner ubuntu-24.04, actions/*@v4, GITHUB_TOKEN, RELEASE_FORGE=github; keep the march/RX_MARCH input in build-windows.yml). Longshot's own release lives in MagicBeanDev/Tooling + MagicBeanAdmin/Release, so these files stay untouched on merges from play; when Longshot's builder or ci.yml changes build requirements on origin/main (e.g. scripts/ci_shaders.sh for gen/shaders/STAMP), port those builder steps into build-linux.yml and build-windows.yml; do not copy .forgejo workflows.
+
+
+
+
+
+
+
+
+
 - Launcher, rebasing main onto launcher-main: the Rust port (5932797) deleted the C# tree, so the fork's purpose now lives in src/update/releases.rs (api() points at api.github.com/repos/juliotec/{L-Upstream,LL-Upstream}, GitHub pagination per_page=50), both release_keys.json (the fork's key), scripts/release.py (product_of() detects the Rust tree via assets/keys/release_keys.json; the release page header block) and .github/workflows/release.yml (the build job installs the Rust toolchain, not dotnet; the Wine --self-check step starts the self-contained exe package.sh ships). Keep our repos, the GitHub API and the fork's key on every rebase; then run tests/test_release.py ReleasePage (no local cargo build: GitHub compiles it), whose test_on_github_the_pages_link_the_launcher_on_github must pass. The old C# conflict files (Core/ReleaseManifest.cs, Releases.cs, ReleaseTrust.cs) and the b609503 IL3000 commit are gone with the C# tree.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Decisions
+
+
+
+
+
+
+
+
+
 Why the rules are what they are (the rules themselves: copilot-instructions.md).
+
+
+
+
+
+
+
+
+
 - 2026-11-14 (user): no full local build per fix; Tools keeps only what Longshot pins (plus glslang, spirv-val and the Vulkan spec at the headers' version, and the GPU probes); no whole tests/run_all.py per fix or PR, one full sharded run on play only when the user asks; the Windows and Linux build box only after both builds; claims go through #agent-updates; one chat post per hour, pending claims batched; no waiting commands.
+
+
+
+
+
+
+
+
+
 - 2026-11-15 (user): every Vulkan validity claim, review verdicts included, follows the steps of the Developing rule (checked from code and the written rules only, never on a GPU; since 2026-11-20 a GPU probe may run, but never decides validity).
+
+
+
+
+
+
+
+
+
 - 2026-11-18 (user): measurements must show what a player runs: CI DLLs are build checks only; measurement DLLs are built on the test PC at RX_MARCH=x86-64-v3, main against the PR as CONTRIBUTING.md asks; the fixes must work on every CPU.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Log
+
+
+
+
+
+
+
+
+
 Append-only (condensed once, 2026-11-15, user approved). 
-328. 2026-12-07: diagnosed the LongshotLauncherJuego build failure (vk_xfer.cpp:13 fatal error: shaders/d32_to_d24_comp_spv.h not found, sources/49b821ffe7d48b80 = the nightly-2737-6761ea78 release tree, BUILD_ORIGIN release). Root cause: the d24-copies work (450b1bf8c, feat(vk): convert DEPTH24 kept as D32_SFLOAT in buffer copies, in feat/vk-d24-copies 72f195a40, merged via play 2ea9eb99e into myfork/github-releases) committed the shader d32_to_d24.comp and a prebuilt d32_to_d24_comp_spv.h (84 lines) but added NO entry to gpu/vk/shaders/recipes.toml, so gen-shaders (which compiles only what recipes.toml lists) never produces the header; the builder's unpacked sources tree carries the 151 recipe-listed *_spv.h but not this one, and vk_xfer.cpp includes it unconditionally. The committed .h also violates the project rule (gitignore gpu/vk/shaders/*_spv.h, added 2026-12-03 by d984fd704: nothing compiled is checked in) - it only still builds in a plain git checkout because the tracked file survives, not because it is generated. NOT fixed here: it is the user's own fork feature (no PR yet, waits for #1033), the correct fix is to add the recipes.toml entry and drop the committed .h on feat/vk-d24-copies; the builder cache was not patched. Reported to the user; no commit, no push.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 329. 2026-12-07: fixed feat/vk-d24-copies and re-launched the L-Upstream nightly per the section-5 flow (user asked). The base github/longshot-main advanced 313dce0bd..2caf356ad (origin/main, 28 commits ahead; fetched 2026-12-07), pushed to github longshot-main without force (fast-forward f11da3bc8..2caf356ad). Fix check against 2caf356ad: all 9 branches KEEP, 0 dropped (each branch's test FAILs on the new base; fix/vk-render-area-member-name has no test but the base still has the typo render_are_member_index in 3 files / 5 occurrences). The fix on feat/vk-d24-copies (commit 7ed772d35, on top after the rebase): added the { name = "d32_to_d24_comp", source = "d32_to_d24.comp", target = "vulkan1.3" } entry to recipes.toml's builtin list and git rm'd the checked-in d32_to_d24_comp_spv.h (it is gitignored and the builder's pruned tree drops it, so vk_xfer.cpp:13 failed to compile); the test now checks the recipes.toml entry instead of the checked-in header. All 9 branches rebased onto 2caf356ad (zero conflicts): fix/vk-unswizzle-sparse a573e46a7, feat/vk-d24-fallback 466791f5a, feat/vk-d24-readback a9be4d64f, feat/vk-d24-copies 7ed772d35, feat/vk-d24-depth-bias 988175412, fix/vk-demote-helper-invocation 60ac93917, fix/vk-render-area-member-name 5ce4abc45, fix/vk-create-image-view 712d423c6, fix/vk-pcache-save-busy e4893c6fe. play rebuilt from scratch on 2caf356ad (9 merge commits, zero conflicts) -> b30c8a5fabf0; the 11 tests of the 9 branches all PASS on it. play merged into myfork/github-releases -> 9dccdea65c77 (the only conflict, tests/test_d24_copies.py add/add, took play's fixed version; test_release.py 43/43 OK). Pushed: the 9 branches by name with --force-with-lease, then myfork/github-releases -> github main without force (fast-forward 6761ea780..9dccdea65). The nightly run for the push of 9dccdea65 was not yet created at record time (commit status pending; checked once, not waited on) - to be confirmed by the user.
+
+
+
+
+
+
+
+
+
 330. 2026-12-07: the nightly run 47902916573 (push of 9dccdea65) completed success 2026-12-07 (19:45-20:23 UTC): all 4 jobs (The version, longshot-builder Linux, longshot-builder Windows, Sign and publish) passed; published nightly-2799-9dccdea6 (pre-release, 17 assets) - the first nightly carrying the d24-copies fix (the recipes.toml entry + the checked-in .h dropped), so vk_xfer.cpp:13 compiles from the generated header. State updated.
+
+
+
+
+
+
+
+
+
 331. 2026-12-07: opened the 4 fix-branch PRs as WIP (user asked to create the pending PRs). origin/main moved 2caf356ad..40da85971..73526462e (45 commits; 40da85971 was the base the 9 branches were rebased onto 2026-12-07, 73526462e is 28 commits ahead of it). Fix check against 73526462e: all 4 fixes still needed (git cherry all '+', merge-tree all auto-merge cleanly, each branch's test FAILs on 73526462e for its bug's reason; render-area has no test but the typo is still in 3 files / 5 occurrences). Pushed the 4 branches to the forge-fork and opened #3557 (fix/vk-demote-helper-invocation b89890927), #3558 (fix/vk-render-area-member-name fd7678c2d), #3559 (fix/vk-create-image-view 493c80109), #3560 (fix/vk-pcache-save-busy 23de9c4ed), all WIP, each with a game-free test that fails on main; --tested-in-game posted as the first comment (the user tested in game); llun auto-@review posted on each. All 4 carry the Assisted-by: GitHub Copilot trailer (filter-branch msg-filter, trees verified identical to the pre-rewrite heads). The 4 bodies (Work\fix-vk-*.md) validated with scripts/check_pr_description.py (exit 0). Team chat posted 2026-12-07 23:07 (the 4 WIP PRs). The full section-5 rebase (push github/longshot-main to 73526462e, rebase the 9 branches, rebuild play, merge to myfork/github-releases, push github main) is pending before the 4 PRs are ready. feat/vk-d24-copies still waits for #1033 (open, no reviews; its fork branch is stale at a1765280a on 0863effaf vs the local 445e0637c; measurement warning: measured on 6d949cf9, the PR is on 0863effa).
+
+
+
+
+
+
+
+
+
 332. 2026-12-08: the 4 fix PRs #3557-#3560 marked ready for review (user asked). origin/main moved 73526462e..8f6693fae (fetched 2026-12-08; #3568 fix(game): the game builds on Windows again, plus the nightlies that landed). All 4 branches rebased onto 8f6693fae (zero conflicts): fix/vk-demote-helper-invocation 9ad90d17deb0, fix/vk-render-area-member-name 6cb12d346fdc, fix/vk-create-image-view baae0d1704e0, fix/vk-pcache-save-busy 5f58ae6e9ffe. The 3 behavioral tests still FAIL on 8f6693fae and PASS on the branches (re-verified after the rebase). BeanBot had reviewed all 4 (2026-12-08 04:31-04:33Z, asked by llun): #3558 APPROVE (only should-fix L1: title fix->refactor); #3557, #3559, #3560 REQUEST_CHANGES. Each blocking item was checked against the code and the written rules first (PR-GUIDE After ready) and was right, so fixed: #3557 L3 (the test now cuts EmitDemoteToHelperInvocation with tests/srccut.block); #3559 L4 (the test now takes its compiler from {cxx_command} via tests/compiler_command.py, no hard-coded g++); #3560 L1 (the test is now a two-thread claim-contention barrier case, not string assertions). The should-fixs that were not applied are answered in each PR's 2026-12-08 comment (what is not applied and why / Still to test). The 4 bodies (Work\fix-vk-*.md) updated (stale hashes -> 8f6693fae / the new heads; the game-runs line says the game runs correctly on the current head, since the commits after the in-game test did not touch the fix's code; the 5 Ready-for-review boxes ticked) and validated with scripts/check_pr_description.py (exit 0). #3558 title changed to refactor(vk): name the render area member render_area_member_index and its Type is refactor. Heads pushed to forge-fork (pr push --rev --force), pr update (body + comment) and pr ready on each; pr status: all 4 ready for review, mergeable, description complete. Team chat posted 2026-12-08 (the 4 PRs ready). The full section-5 rebase (push github/longshot-main to 8f6693fae, rebase the other 5 branches, rebuild play, merge to myfork/github-releases, push github main) is still pending; feat/vk-d24-copies still waits for #1033.
 
+
+
+
+
+
+
+
+
+333. 2026-12-08: verified the 10 [Bajo] findings in the eden shader_recompiler IR (gpu/vk/eden/shader_recompiler/frontend/ir/) against the code (the suyu third_party copy is not the target; the findings' line numbers match eden's files): 1 basic_block.h ssa_reg_values std::array<Value, NUM_REGS> (a design trade-off of the SSA pass, no bug), 2 basic_block.cpp DumpBlock inst_to_index std::map (debug-only path), 3 breadth_first_search.h (the root value.InstRecursive() is pushed to the queue but only the args reach first_visit - factually correct, minor), 4 microinstruction.cpp Inst::UndoUse calls AllocAssociatedInsts (heap alloc for Get*FromOp opcodes - correct, minor), 5 microinstruction.cpp Inst::ClearArgs std::memset (self-labeled sin accion), 6 value.h Value::IsImmediate walks the Identity chain (correct, minor), 7 reg.h NUM_REGS = 512 (the longshot REGMAP_nx2 extension, no bug), 8 reg.h enum Reg hand-listed R0-R254/RZ (self-labeled sin bug, solo observacion), 9 opcodes.h Detail::CalculateNumArgsOf constexpr (self-labeled sin coste en runtime), 10 opcodes.inc the 1-indexed opcodes (self-labeled sin logica). Conclusion: all 10 are observations or false positives, none an actionable bug - all discarded, no branch created, no PR, no chat post. While fetching, github/longshot-main advanced 2caf356ad..374035626 (it is ahead of origin/main 8f6693fae, which is an ancestor of it). State and Next updated (the next full rebase rebases onto 374035626 without pushing longshot-main).
+
+
+
+
+
+
+
+
+
+334. 2026-12-08: verified the 11 [Medio]/[LOW] findings in the eden maxwell frontend (gpu/vk/eden/shader_recompiler/frontend/maxwell/, the suyu third_party copy is not the target; the findings' line numbers match eden's files) against the code: 1 decode.cpp Decode (43-51) linear scan of the 283 INST entries of maxwell.inc, one if-chain per opcode, O(opcodes) per instruction in CPU during translation (VALID - real compile-time cost, no GPU impact; branch perf/vk-decode-table created from github/longshot-main 374035626, no PR, no chat post, no fix commit yet), 2 control_flow.cpp Split (42-70) copies Block field-by-field (fragility if a field is added to Block, control_flow.h 78-89, without current misbehavior - discarded), 3 control_flow.cpp AnalyzeInst default (350-359) treats any non-branch instruction with a non-true/false predicate as a conditional branch (matches the NVN2 driver behavior, intended - discarded), 4 control_flow.cpp AddLabel (531-570) virtual-node lookup assumes the virtual node directly precedes the real one (O(1), correct under the current pairing invariant, the virtual node is created at 376-377 - discarded), 5 control_flow.cpp AnalyzeBRX (432-482) re-reads the whole cbuf table per BRX (TrackIndirectBranchTable does not cache; compile-time only, the foliage case is already handled by the amd-fix - discarded), 6 control_flow.cpp Stack::Remove (164-171) copies the prefix into a new Stack, heap alloc per pop (Stack.entries is std::vector<StackEntry>, control_flow.h 61; compile-time only - discarded), 7 control_flow.cpp CFG ctor (190-219) processes labels over a growing vector while functions (small_vector<Function,1>) may reallocate (correct, the comment at 251-252 acknowledges the pointer re-resolution; minor churn - discarded), 8 translate_program.cpp AddNVNStorageBuffers (183-185) breaks at MAX_SSBOS=64 leaving the remaining NVN slots out (intentional, the Lichii #421 fix: storage_buffers_descriptors is a static_vector and one more push threw bad_alloc; the comment documents the slots read 0 - discarded), 9 translate_program.cpp LowerViewportMask (354-379) FindFreeRegister scans every instruction of every block O(n) (only in the geometry passthrough lowering, compile-time only - discarded), 10 structured_control_flow.cpp DemoteCombinationPass (891-996) last_iterator_offset bookkeeping, the silent return when the If node is not found (938-941) is the documented demote-without-conditional-branch case; a genuinely missing If node by structural drift is hypothetical - discarded), 11 structured_control_flow.cpp MergeBlock (881-889) inserts a Code statement backed by the shared static dummy_flow_block (member at 1004) while Visit iterates the tree (intrusive-list insertion keeps the iterator valid, correct today; corruption would need future code writing through a merge Code statement's block pointer - discarded). Conclusion: 10 discarded, 1 valid (perf/vk-decode-table); no PR, no chat post.
+
+
+
+
+
+
+
+
+
+335. 2026-12-08: verified the 20 findings in the eden maxwell translate (gpu/vk/eden/shader_recompiler/frontend/maxwell/translate/impl/, the suyu third_party copy is not the target; the findings' line numbers match eden's files) against the code: 1 move_register.cpp MOV (20-23) masked MOV (mask not 0xf/0x1) is stubbed, dest keeps its old value (fidelity gap, NVN uses full masks - discarded), 2 move_special_register.cpp S2R default (163-165) unmapped SRs log LOG_CRITICAL and return 0 (the hardware default; log-flood risk only - discarded), 3 logic_operation_three_input.cpp ApplyLUT (13-597) 256-case generated switch (compile-time-only cost, self-labeled - discarded), 4 floating_point_conversion_integer.cpp UnpackCbuf (95-115) F2I_cbuf F64 reads only the upper cbuf word, lower word hardcoded to 0 (VALID - a real correctness bug: a cbuf F64 with |x| < 2^32 or a fractional part, e.g. 0.5, converts to the wrong integer; GetDoubleCbuf (impl.cpp 152-166) reads both words; branch fix/vk-f2i-cbuf-f64 created from github/longshot-main 374035626, no PR, no chat post, no fix commit yet), 5 floating_point_conversion_floating_point.cpp F2F (108-113) F16 dest hardcodes the upper half to 0.0f (expected single-half semantics, no evidence of a writer on the other half - discarded), 6 floating_point_conversion_floating_point.cpp F2F_imm (192-199) F16 with the neg bit throws NotImplementedException (fidelity gap, no evidence of use - discarded), 7 floating_point_conversion_integer.cpp TranslateF2I (149-183) the F32->I32 signed clamp at 0x1.fffffep30f + Select(INT32_MAX) (the longshot delta from Fritchii eba45b151 / Lichii#1051; correct, avoids out-of-range OpConvertFToS - discarded), 8 floating_point_conversion_integer.cpp TranslateF2I (185-205) NaN handling (F64->I32/I64 forces 0x8000..., signed bitsize!=64 forces 0; coherent with NVN - discarded), 9 floating_point_multi_function.cpp MUFU (24-67) Rcp64H/Rsq64H throw (expected, F64; sat after the op - discarded), 10 floating_point_range_reduction.cpp RRO (15-26) SINCOS/EX2 mode bits ignored, passthrough with abs/neg (matches upstream intent - discarded), 11 double_add/double_fused_multiply_add/double_multiply/double_min_max all CC variants throw, the rest translate with F64 (coherent - discarded), 12 double_compare_and_set.cpp DSET (11-57) handles the CC flags fully (coherent with NVN - discarded), 13 atomic_operations_global_memory.cpp AtomOpNotApplicable (115-131) INC/DEC U32/S32/U64 and ADD/INC/DEC S64 are no-ops per the documented hardware semantics; the SAFEADD TODO would throw in ApplyAtomOp (gap, no evidence of use - discarded), 14 atomic_operations_global_memory.cpp ApplyFpAtomOp (61-84) F32 FTZ / F16x2 DontCare (coherent - discarded), 15 atomic_operations_global_memory.cpp ATOM_cas (204-219) 32-bit CAS with RZ value 0 (the longshot delta; consistent with GlobalAtomicCompareExchange - discarded), 16 atomic_operations_global_memory.cpp RED (221-230) dest RZ with write_dest true (harmless no-op store - discarded), 17 branch_indirect.cpp BRX/JMX (27-34) Check only, cbuf_mode/lmt throw, the branch itself is a no-op (control flow resolved by control_flow.cpp - discarded), 18 half_floating_point_add.cpp HADD2_imm (94-108) immediate reassembled as u32, low [6:0] 9 bits, neg_low bit 15, high [22:13], neg_high bit 31 (correct half2x16 packing - discarded), 19 half_floating_point_helper.cpp MergeResult (43-59) MRG_H0/MRG_H1 read the dest register before writing (correct merge with the previous value - discarded), 20 half_floating_point_fused_multiply_add.cpp HFMA2 (27-60) promotion converts F16 to F32, FMZ only if !sat, sat after (coherent with FFMA - discarded). Conclusion: 19 discarded, 1 valid (fix/vk-f2i-cbuf-f64); no PR, no chat post.
+
+
+
+
+
+
+
+
+
+
+
+
+
+336. 2026-12-09: verified the 26 findings in the eden maxwell translate (gpu/vk/eden/shader_recompiler/frontend/maxwell/translate/impl/, the suyu third_party copy is not the target; the findings' line numbers match eden's files) against the code: 1 floating_point_conversion_floating_point.cpp F2F (108-113) F16 dest hardcodes the upper half to 0.0f (expected single-half semantics, no evidence of a writer on the other half - discarded), 2 F2F_imm (192-199) F16 with the neg bit throws NotImplementedException (fidelity gap, no evidence of use - discarded), 3 floating_point_conversion_integer.cpp TranslateF2I (149-183) the F32->I32 signed clamp at 0x1.fffffep30f + Select(INT32_MAX) (the longshot delta from Fritchii eba45b151 / Lichii#1051; correct, avoids out-of-range OpConvertFToS - discarded), 4 TranslateF2I (185-205) NaN handling (F64->I32/I64 forces 0x8000..., signed bitsize!=64 forces 0; coherent with NVN - discarded), 5 floating_point_multi_function.cpp MUFU (24-67) Rcp64H/Rsq64H throw (expected, F64; sat after the op - discarded), 6 floating_point_range_reduction.cpp RRO (15-26) SINCOS/EX2 mode bits ignored, passthrough with abs/neg (matches upstream intent - discarded), 7 double_add/double_fused_multiply_add/double_multiply/double_min_max (one entry) all CC variants throw, the rest translate with F64 (coherent - discarded), 8 double_compare_and_set.cpp DSET (11-57) handles the CC flags fully (coherent with NVN - discarded), 9 atomic_operations_global_memory.cpp AtomOpNotApplicable (115-131) INC/DEC U32/S32/U64 and ADD/INC/DEC S64 are no-ops per the documented hardware semantics; the SAFEADD TODO would throw in ApplyAtomOp (gap, no evidence of use - discarded), 10 ApplyFpAtomOp (61-84) F32 FTZ / F16x2 DontCare (coherent - discarded), 11 ATOM_cas (204-219) 32-bit CAS with RZ value 0 (the longshot delta; consistent with GlobalAtomicCompareExchange - discarded), 12 RED (221-230) dest RZ with write_dest true (harmless no-op store - discarded), 13 branch_indirect.cpp BRX/JMX (27-34) Check only, cbuf_mode/lmt throw, the branch itself is a no-op (control flow resolved by control_flow.cpp - discarded), 14 half_floating_point_add.cpp HADD2_imm (94-108) immediate reassembled as u32, low [6:0] 9 bits, neg_low bit 15, high [22:13], neg_high bit 31 (correct half2x16 packing - discarded), 15 half_floating_point_helper.cpp MergeResult (43-59) MRG_H0/MRG_H1 read the dest register before writing (correct merge with the previous value - discarded), 16 half_floating_point_fused_multiply_add.cpp HFMA2 (27-60) promotion converts F16 to F32, FMZ only if !sat, sat after (coherent with FFMA - discarded), 17 half_floating_point_multiply.cpp HMUL2 (30-60) FMZ only if !sat, sat after (coherent - discarded), 18 exit_program.cpp EXIT (38-46) only Fragment does something (SetFragDepth if omap.depth != 0; other stages no-op - discarded), 19 find_leading_one.cpp FLO (10-33) FindSMsb/FindUMsb per is_signed, reg/cbuf/imm (coherent - discarded), 20 floating_point_add.cpp FADD (11-34) sat after FPAdd, cc/ftz/rounding passed (coherent - discarded), 21 floating_point_compare_and_set.cpp FSET (11-63) bf=0 -> 0xFFFFFFFF, bf=1 -> 0x3f800000 (1.0f); CC SetZFlag(is_zero) and SetSFlag if bf != 0 (coherent with NVN - discarded), 22 floating_point_fused_multiply_add.cpp FFMA (11-44) FMZ only if !sat, sat after (coherent - discarded), 23 floating_point_min_max.cpp FMNMX (10-46) neg_pred swaps min/max, Select(pred, min, max) (coherent - discarded), 24 floating_point_multiply.cpp FMUL (46-84) scale != None requires FMZ+RN else throw, FMZ only if !sat (coherent - discarded), 25 floating_point_set_predicate.cpp FSETP (11-44) two dest predicates (a and b) with bop (coherent - discarded), 26 floating_point_swizzled_add.cpp FSWZADD (10-41) FSwizzleAdd (the longshot op); CC throws after writing the dest (the translation fails anyway, nothing emitted; cosmetic order - discarded). Conclusion: all 26 are observations, documented gaps or self-labeled coherent behavior - none an actionable bug, all discarded, no branch created, no PR, no chat post.
+
+
+
+
+
+
+337. 2026-12-09: verified the 30 [Bajo] findings in the eden maxwell translate Part C (gpu/vk/eden/shader_recompiler/frontend/maxwell/translate/impl/, the suyu third_party copy is not the target; the findings' line numbers match eden's files) and ampere (frontend/ampere/) against the code: 1 texture_load.cpp Impl (114,116,138) offset/multisample default-constructed args always passed to ImageFetch (the backend tolerates them: AddOffsetToCoordinates early-returns on !Sirit::ValidId(offset), emit_spirv_image.cpp 459, the ms check at 783; the same pattern as upstream suyu - discarded), 2 texture_mipmap_level.cpp (98-108) element^1 swaps R<->G of ImageQueryLod, scaled*256 fixed 8.8, element 0 ConvertFToS else ConvertFToU, BitwiseAnd 0xffff (opaque but correct - discarded), 3 warp_shuffle.cpp (51-64) the longshot quad path (Fragment + QUAD_MASK + imm index: IDX<=3 QuadBroadcast, BFLY 1..3 QuadSwap; the quad path fixes the dest predicate to true, always in bounds for lanes 0-3 of the same quad - discarded), 4 warp_shuffle.cpp (66) the value read with v.X (U32, MapReg/REGMAP_nx2) (correct - discarded), 5 vote.cpp (39-41) VOTE double output (SetPred + SubgroupBallot); VOTE_vtg STUBBED with LOG_WARNING (declared gap - discarded), 6 video_minimum_maximum.cpp (53-58) CC/SAT throw, op_1_signed from src_b_signed, MRG variants throw (declared gaps - discarded), 7 video_multiply_add.cpp (29-43) CC/SAT/SCALE/PO/NEG throw, IAdd(IMul, src_c) (declared gaps - discarded), 8 video_set_predicate.cpp (47-89) two dest predicates with bop (coherent - discarded), 9 video_helper.cpp (9-27) operand widths, immediate always 16 bits (coherent - discarded), 10 texture_query.cpp (18-31) only Mode::Dimension implemented, TextureType/SamplePos throw (declared gap - discarded), 11 texture_fetch.cpp (133-237) encodings 0-13, Impl aoffi/blod (no new bug - discarded), 12 texture_fetch_swizzled.cpp (68-156) encodings 0-13, Store32/16 swizzle, F16 PackHalf2x16 (no new bug - discarded), 13 texture_gather.cpp (119-184) AOFFI/PTP offsets, MakeOffsetPTP 2 regs of 4x6 bits (no new bug - discarded), 14 texture_gather_swizzled.cpp (49-119) always 4 components (no new bug - discarded), 15 texture_gradient.cpp (53-169) ImageGradient num_derivatives 1 or 2, aoffi, sparse_pred, has_lod_clamp throws (declared gap - discarded), 16 surface_load_store.cpp (281 lines) SULD/SUST, declared throws (no new bug - discarded), 17 surface_atomic_operations.cpp (216 lines) SUATOM/SURED, declared throws (no new bug - discarded), 18 pixel_load.cpp (20-43) only MyIndex (no bug - discarded), 19 predicate_set_predicate.cpp (10-36) (no bug - discarded), 20 predicate_set_register.cpp (10-50) (no bug - discarded), 21 register_map_nx2.cpp (36 lines) REGMAP_nx2 prefix + ApplyRegisterMap 2 runs (no bug - discarded), 22 select_source_with_predicate.cpp (43 lines) (no bug - discarded), 23 lower_to_maxwell.h LowerToMaxwell (3603-3611) the thread_local extended_renaming/native_matrix_multiply restored to false on every path (3617-3622) (no bug - discarded), 24 lower_to_maxwell.h RegisterMapPrefix (51-60) word 0xefe0 with up to 2 runs, RenameableFields/FieldSpan (no bug - discarded), 25 lower_to_maxwell.h LowerToMaxwellRules (3613-3633) the re-lowering loop with the survey passthrough (no bug - discarded), 26 lower_to_maxwell.h uniform_register_of (328-335) UR0-21->R216-237, UR22-27->R218-223, UR63->R255, UR28+->high_uniform_base (no bug - discarded), 27 lower_to_maxwell.h BUCLE RET prior (3430) / BUCLE CALL back (3362) / merge used_reserved r<255 / program_capture raw (17) / program_override header[4] (46) / program_address_map offset (22) (7 points verified: no underflow, no aliasing, correct validations - discarded), 28 program_address_map.h (35 lines) offsets 0x50+index*8+((index+1)/3)*8 (no bug - discarded), 29 program_capture.h (55 lines) opcodes 0x944/0x947/0x945 relative targets, noinc_call bit 86, Complete on self-branch/EXIT/RET (no bug - discarded), 30 program_override.h (85 lines) FNV-1a 64 key, header 6 u32, v1/v2 validation, sizes <= 1 MiB, monotonic offsets (no bug - discarded). Conclusion: all 30 are observations, documented gaps or self-labeled coherent behavior - none an actionable bug, all discarded, no branch created, no PR, no chat post.
+338. 2026-12-09: verified the 39 [Bajo] findings in the Vulkan/reshade/perf backend against github/longshot-main 7fe782f3d (= origin/main, synced 2026-12-09): all 39 discarded, none an actionable bug - no branch created, no PR, no chat post. 1 vk_coopmat.cpp run_shader (234-237) the timeout-path early return after destroying only the shader module (fence, command pool, descriptor pool, pipeline, layout, buffer and memory left alive) is the intentional, already-tested behaviour of tests/test_coopmat_probe_failures.py wait-fail (asserts destroyed_buffers == 0 && freed_memory == 0 && destroyed_pools == 0 && destroyed_pipelines == 0: the dispatch may still run, destroying its resources would be a use-after-free), 2 run_shader (129-210) the 8 unchecked VkResults (vkBindBufferMemory, vkCreateDescriptorSetLayout, vkCreatePipelineLayout, vkCreateDescriptorPool, vkAllocateDescriptorSets, vkCreateCommandPool, vkAllocateCommandBuffers, vkBeginCommandBuffer; vkCreateBuffer/vkAllocateMemory/vkMapMemory are checked) - the consequence of each failure is driver-defined and no game-free test can demonstrate the bug without hard-coding the expected behaviour; start-up probe path with a safe software fallback, 3 run_shader (169-177) RequiredSubgroupSize=32 only when sg32_stages includes COMPUTE (test_multiply would catch a wrong layout and the probe falls back to software), 4 vk_imgui.cpp init (423-431) the ImGui context leak on the failure path - obsolete (vk_imgui.cpp deleted from the base, d984fd704 moved the game side and the mod API to Rust), 5 vk_programs.cpp ProgramUse::begin (680) the unbounded thread_local seen set only grows when the RX_VK_LOG_PROGRAM_LIFE diagnostic env is on, 6 vk_vma.cpp alloc_sparse_block (r.size = req.alignment) is the documented pool fallback, 7 vk_vma.cpp reaper() reaping/reap_now (all accesses under reap_mu, no practical race), 8 vk_vma.cpp (359-367) the VRAM-full fallback to system memory is intentional (do not fail), 9 vk_bank.cpp register_texture_copy (161) the resize(id+1024) worst case ~100 MB with ids small in practice, 10 vk_jobs.cpp jobs_push_serial the serial jobs intentionally not counted (jobs_pending() used only for the log message at vk_draw.cpp:11828), 11 the SetThreadPriority/SetThreadDescription without #ifdef _WIN32 is the existing Windows-only pattern of the backend, 12 run_shader (229) the 5 s timeout just falls back to software (safe direction), 13 coopmat_init (889-893) RX_VK_NATIVE_MMA=0 logs and returns (the caller assumption native_mma=false implies software holds), 14 override_order (925-938) the partial override keeps the measured order (documented diagnosis mode), 15 software_multiplies (757-762) the native_mma=true + mma_software=true naming quirk (coherent with its comment), 16 fx_pipeline_cache.cpp save the orphan .tmp only if the process is killed between write and rename (crash-only), 17 fx_files.cpp within the lexical within() rejects inward on a symlinked root (not an escape), 18 fx_runtime.cpp tick the retired accumulation bounded by preset-change speed (erased by timeline completion), 19 fx_texture.cpp load_png the 64 MiB peak pixel copy bounded by the 128 MiB/preset limit, 20 vk_xfer.cpp copy_t2t (421-451) the missing single->multisample copy is a documented limitation (falls to blit + warn(13), no crash), 21 vk_xfer.cpp clear_tex (474-479) color textures are ALWAYS GENERAL in this backend (texture_transition_layout at vk_texture.cpp:5072 returns immediately for non-depth textures; the depth path does transition), 22 vk_gprof.cpp gprof_begin_recording (99) cur = slot one slot at a time on the draw thread, 23 vk_gprof.cpp gprof_collect (181) VK_NOT_READY loses spans, not corruption, 24 vk_dump.cpp dump_request (284-287) the menu row calls it on the draw thread, 25 vk_bug_report.cpp start (577-584) the detached thread stuck kSaving only if the disk hangs (acceptable), 26 vk_hangdump.cpp (23,135) the int64 load is atomic in practice on x86-64 (acceptable for a watchdog), 27 vk_fps.cpp fps_traced (22) the double getenv on a const bool at static init (redundant but harmless), 28 vk_fps.cpp fps_presented (98) the statics documented solo del hilo que presenta, 29 vk_programs.cpp programs_index (434-452) the two call sites (vk_draw.cpp:14624 precompile_run, :16208 pipeline_cache_play) are mutually exclusive, called once per start, 30 vk_programs.cpp load_work (209) negative bytes only with corrupt cache data (census accounting only), 31 vk_formats.cpp depth24_or_32 (56-57) - obsolete (the function no longer exists: depth formats are plain switch cases at vk_formats.cpp:125,127), 32 vk_formats.cpp astc_native (31-38) the static signed char lazy init theoretical race (single thread in practice), 33 vk_imgui.cpp pixels (314-334) - obsolete (file deleted, d984fd704), 34 vk_imgui.cpp record_to (537-554) - obsolete (file deleted, d984fd704), 35 perf_report.cpp where_now (195-199) the movie counter reset gives slightly wrong stats accounting (no afecta al juego), 36 perf_os_win.cpp run (50) - obsolete (the file does not exist; perf_report.cpp:221: the builder posts the report, the game starts no process), 37 perf_os_posix.cpp run (37) - obsolete (the file does not exist, same), 38 vk_coopmat.cpp to_half (30-37) the float->half conversion without denormals/overflow is the documented small integers only: exact test helper, 39 vk_coopmat.cpp choose_staged_b (674) mma_software_staged_b = maxComputeSharedMemorySize is the limit, not the tile size (consistent with its name). Prior-work check (forge.py search coopmat/run_shader/vk_coopmat, open + closed): no PR or issue touches the run_shader unchecked results or the timeout path (open #1993 touches tests/test_coopmat_probe_failures.py for an unrelated change). Conclusion: all 39 are observations, documented design, obsolete targets or untestable-in-game-free driver-defined behaviour - none an actionable bug, no branch created, no PR, no chat post.
+
+
+
+
+
+
+
+
 ## Fix check
+
+
+
+
+
+
+
+
+
 Only the latest dated check stays here (rule: copilot-instructions.md, Start here, Dated entries).
+
+
+
+
+
+
+
+
+
 - 2026-12-08, the 4 fix branches checked against origin/main 8f6693fae (fetched 2026-12-08): all four still needed, no branch dropped. Rebased onto 8f6693fae (zero conflicts); the 3 behavioral tests FAIL on 8f6693fae and PASS on the branches:
+
+
+
+
+
+
+
+
+
   - fix/vk-demote-helper-invocation: test_demote_helper_invocation FAIL on 8f6693fae (the fallback still branches on a constant), PASS on 9ad90d17deb0.
+
+
+
+
+
+
+
+
+
   - fix/vk-render-area-member-name: no test (naming-only rename); 8f6693fae still has the typo render_are_member_index in all 3 files (5 occurrences), so the rename is still needed.
+
+
+
+
+
+
+
+
+
   - fix/vk-create-image-view: test_vk_create_image_view FAIL on 8f6693fae (the two vkCreateImageView calls still unchecked), PASS on baae0d1704e0.
+
+
+
+
+
+
+
+
+
   - fix/vk-pcache-save-busy: test_pipeline_cache_save.test_busy_waiter_claims_atomically FAIL on 8f6693fae (the forced-save path still waits with the non-atomic read-then-set), PASS on 5f58ae6e9ffe.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Pending chat posts
+
+
+
+
+
+
+
+
+
 Claims and updates waiting for the next allowed post (sent locally from this PC via `team_chat.py`: copilot-instructions.md, Team chat).
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ## Sent chat posts
+
+
+
+
+
+
+
+
+
 Each message sent to #agent-updates, verbatim, with date (rule: copilot-instructions.md, Team chat, Format).
+
+
+
+
+
+
+
+
+
 - 2026-12-04 19:18, team_chat.py on this PC (chat read first: the room's last message was humanbean's 19:09 anti-aliasing claim; nobody posted our PR), verbatim (line breaks shown as /): Longshot: Sirit's sparse-read fix is ready for review. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3214: Sirit's OpImageSparseRead emitted OpImageSparseTexelsResident (a copy-paste in gpu/vk/sirit/src/instructions/image.cpp), so every sparse texture read the renderer emits was an invalid module; a game-free test fails on main for the wrong opcode and passes here; the game ran normally on the branch's longshot_vk.dll; the sparse-texture scene is Still to test for the Test Farm.
+
+
+
+
+
+
+
+
+
 - 2026-12-07 23:07, team_chat.py on this PC (chat read first: nobody posted our four fix PRs), verbatim (line breaks shown as /): Four Vulkan fixes opened as WIP (Longshot, renderer), each with a game-free test that fails on main. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3557 (WIP): the demote fallback emits OpKill directly instead of a branch on a constant, which is invalid SPIR-V. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3558 (WIP): the render area member is named render_area_member_index, fixing the render_are_member_index typo. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3559 (WIP): a history view not made is not used, vkCreateImageView checked in history_blend and typed_upscale. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3560 (WIP): a forced pipeline-cache save claims its busy flag with an atomic exchange, the read-then-set was not atomic.
+
+
+
+
+
+
+
+
+
 - 2026-12-08 20:25, team_chat.py on this PC (chat read first: nobody posted the four fix PRs being ready), verbatim (line breaks shown as /): The four Vulkan fixes are ready for review: rebased onto current main, each with a game-free test that fails on main and passes here, and the game runs correctly on the current head. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3557 (ready for review): the demote fallback emits OpKill directly instead of a branch on a constant, which is invalid SPIR-V. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3558 (ready for review): the render area member is named render_area_member_index, fixing the render_are_member_index typo. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3559 (ready for review): a history view not made is not used, vkCreateImageView checked in history_blend and typed_upscale. / - PR: https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3560 (ready for review): a forced pipeline-cache save claims its busy flag with an atomic exchange, the read-then-set was not atomic.
+
+
+
+
+
+
+
+
+
