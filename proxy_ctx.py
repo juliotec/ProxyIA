@@ -532,10 +532,10 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                 r_hist.append(r_sig)
                 if len(r_hist) > READ_HIST_LEN:
                     del r_hist[0]
-                if is_dup_read:
+                if is_dup_read and not block_tools:
                     if not STATE.get("warned_this_order"):
                         STATE["warned_this_order"] = True
-                        runtime_hints.append("[AVISO DEL PROXY: Ya leiste exactamente este mismo archivo/rango o recibiste la misma salida en esta orden. NO repitas la lectura: usa los datos que ya tienes o cambia de estrategia ahora mismo.]")
+                        runtime_hints.append("[AVISO DEL PROXY: Ya leiste exactamente este mismo archivo/rango en esta orden. NO repitas la lectura: usa los datos que ya tienes o cambia de estrategia ahora mismo.]")
                     else:
                         runtime_hints.append("[AVISO ANTI-LOOP PROXY: Insististe en repetir la misma lectura. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
                         block_tools = True
