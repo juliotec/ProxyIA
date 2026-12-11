@@ -25,7 +25,6 @@ RESCUE_MIN_PREV_MSGS = 6    # Minimo de mensajes previos antes de detectar compa
 RESCUE_DROP_MSGS = 4        # Caida minima de mensajes para disparar rescate post-compactacion
 RESCUE_MIN_CUR_MSGS = 1     # Minimo de mensajes restantes tras compactacion (soporta 1 mensaje)
 PROG_REMIND_STEP = 3       # Paso a partir del cual se recuerda crear PROGRESS_FILENAME si falta
-DUP_OUT_MIN_CHARS = 150    # Longitud minima de salida para detectar lecturas duplicadas
 READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
 SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
 EXACT_SIG_HIST_LEN = 4      # Ventana de firmas exactas para detectar repeticiones identicas
@@ -33,6 +32,8 @@ LOOP_EXACT_THRESH = 2       # Repeticiones exactas para disparar ALERTA LOOP
 LOOP_SIMILAR_THRESH = 5     # Repeticiones similares para disparar ALERTA LOOP
 BLOCK_TOOLS_MAX_TOK = 2048  # Limite de tokens de salida cuando se bloquean herramientas por bucle
 MAX_THINK_ALERT = 12000     # Caracteres de pensamiento sin salida antes de lanzar alerta
+STUTTER_MIN_OUT_CHARS = 1200 # Caracteres minimos de salida antes de revisar bucle de texto
+STUTTER_REPEAT_THRESH = 4  # Repeticiones exactas de la misma linea/oracion para cortar el stream
 CHARS_PER_TOKEN = 3.6       # Factor aproximado de conversion de caracteres a tokens
 FAST_TEMP = 0.15            # Temperatura en modo #fast
 FAST_TOP_P = 0.8            # Top-p en modo #fast
@@ -93,7 +94,6 @@ STATE = {
     "prev_msg_cnt": 0,
     "just_pruned": False,
     "recent_reads": [],
-    "recent_read_outs": [],
 }
 
 
@@ -468,7 +468,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["step_num"] = 0
             STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
             STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False; STATE["prog_reminded"] = False
-            STATE["recent_reads"] = []; STATE["recent_read_outs"] = []; STATE["just_pruned"] = False
+            STATE["recent_reads"] = []; STATE["just_pruned"] = False
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
         else:
@@ -532,15 +532,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                 r_hist.append(r_sig)
                 if len(r_hist) > READ_HIST_LEN:
                     del r_hist[0]
-                out_clean = last_txt.strip()
-                out_sig = hashlib.sha1(out_clean.encode("utf-8", errors="ignore")).hexdigest() if len(out_clean) > DUP_OUT_MIN_CHARS else ""
-                o_hist = STATE.setdefault("recent_read_outs", [])
-                is_dup_out = bool(out_sig and out_sig in o_hist)
-                if out_sig:
-                    o_hist.append(out_sig)
-                    if len(o_hist) > READ_HIST_LEN:
-                        del o_hist[0]
-                if is_dup_read or is_dup_out:
+                if is_dup_read:
                     if not STATE.get("warned_this_order"):
                         STATE["warned_this_order"] = True
                         runtime_hints.append("[AVISO DEL PROXY: Ya leiste exactamente este mismo archivo/rango o recibiste la misma salida en esta orden. NO repitas la lectura: usa los datos que ya tienes o cambia de estrategia ahora mismo.]")
@@ -725,6 +717,28 @@ def prune_if_needed(messages: list, tools: list = None, approx_chars: int = None
         STATE["just_pruned"] = True
     log_line(prune_msg)
     return result, final_tokens, (total, final_tokens)
+
+
+RE_SENT_SPLIT = re.compile(r"(?:\r?\n+|(?<=[.!?])\s+)")
+
+def has_text_stutter(text: str) -> bool:
+    if len(text) < STUTTER_MIN_OUT_CHARS:
+        return False
+    tail = text[-STUTTER_MIN_OUT_CHARS:]
+    prev_unit = ""
+    streak = 0
+    for raw_unit in RE_SENT_SPLIT.split(tail):
+        unit = RE_WS.sub(" ", raw_unit).strip()
+        if not any(ch.isalnum() for ch in unit):
+            continue
+        if unit == prev_unit:
+            streak += 1
+            if streak >= STUTTER_REPEAT_THRESH:
+                return True
+        else:
+            prev_unit = unit
+            streak = 1
+    return False
 
 
 def check_loop(sig_raw: str, prev_err: bool = False) -> str:
@@ -916,6 +930,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self.end_headers()
 
                 xml_cut = False
+                stutter_cut = False
                 held_done = False
                 held_stop_chunk = None
                 while True:
@@ -932,11 +947,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             self.wfile.write(f"data: {notice}\n\ndata: {stop_evt}\n\ndata: [DONE]\n\n".encode("utf-8"))
                             self.wfile.flush()
                             finish_reason = "stop"
+                            break
                     if is_chat and is_stream and line == "data: [DONE]":
                         held_done = True
                         continue
                     defer_write = False
-                    if is_chat and is_stream and not xml_cut and line.startswith("data: "):
+                    if is_chat and is_stream and not xml_cut and not stutter_cut and line.startswith("data: "):
                         try:
                             _e = json.loads(line[6:])
                             _c0 = (_e.get("choices") or [{}])[0]
@@ -945,7 +961,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                                 defer_write = True
                         except Exception:
                             pass
-                    if not xml_cut and not defer_write:
+                    if not xml_cut and not stutter_cut and not defer_write:
                         self.wfile.write(chunk)
                         self.wfile.flush()
 
@@ -971,6 +987,15 @@ class ProxyHandler(BaseHTTPRequestHandler):
                                         c_txt = delta.get("content")
                                         if isinstance(c_txt, str):
                                             out_parts.append(c_txt)
+                                            if is_stream and not xml_cut and not stutter_cut and not tool_calls_acc and (stream_chunks % 32 == 0):
+                                                if has_text_stutter("".join(out_parts)):
+                                                    stutter_cut = True
+                                                    notice = json.dumps({"choices": [{"index": 0, "delta": {"content": "\n\n[Freno anti-bucle del proxy: el modelo entro en repeticion de texto. Escribe continua para seguir con el siguiente paso.]"}}]})
+                                                    stop_evt = json.dumps({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+                                                    self.wfile.write(f"data: {notice}\n\ndata: {stop_evt}\n\ndata: [DONE]\n\n".encode("utf-8"))
+                                                    self.wfile.flush()
+                                                    finish_reason = "stop"
+                                                    break
                                         for tc in delta.get("tool_calls") or []:
                                             idx = tc.get("index") if tc.get("index") is not None else 0
                                             entry = tool_calls_acc.setdefault(idx, {"name": "", "args": []})
@@ -1051,7 +1076,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     alerts.append("[BLOCK-TOOLS]")
                 has_tools = bool(meta_in and meta_in.get("tools_schema_count", 0) > 0)
                 retried_ok = False
-                if is_stream and has_tools and out_chars == 0 and not tool_calls_acc and finish_reason == "stop" and not xml_cut and raw_body is not None:
+                if stutter_cut:
+                    alerts.append("[ALERTA BUCLE TEXTO CORTADO]")
+                if is_stream and has_tools and out_chars == 0 and not tool_calls_acc and finish_reason == "stop" and not xml_cut and not stutter_cut and raw_body is not None:
                     try:
                         retry_body = json.loads(raw_body.decode("utf-8"))
                         retry_msgs = list(retry_body.get("messages") or [])
@@ -1111,10 +1138,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         alerts.append("[PROXY-RETRY-EMPTY]")
                     except Exception:
                         pass
-                if held_stop_chunk is not None and not retried_ok and not xml_cut:
+                if held_stop_chunk is not None and not retried_ok and not xml_cut and not stutter_cut:
                     self.wfile.write(held_stop_chunk)
                     self.wfile.flush()
-                if held_done and not xml_cut:
+                if held_done and not xml_cut and not stutter_cut:
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
                 if think_chars > MAX_THINK_ALERT and out_chars == 0 and not tool_calls_acc:
