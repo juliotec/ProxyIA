@@ -26,6 +26,22 @@ $p = (Get-Process llama-server -ErrorAction SilentlyContinue).Id; if ($p) { (Get
 
 $limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "https://huggingface.co/api/models?author=unsloth&filter=gguf&sort=createdAt&direction=-1&limit=50") | Where-Object { $_.createdAt -ge $limite -and $_.id -notmatch "0\.8B|1B|2B|3B|4B|7B|8B|9B|14B|70B|72B|122B|177B|235B|480B|594B" } | Select-Object id, createdAt
 
+######### DIVIDIR EL LOG EN 5
+
+$dir = "C:\Julio\Desarrollo"
+$lines = [IO.File]::ReadAllLines("$dir\proxy.log")
+$parts = 5
+$chunkSize = [math]::Ceiling($lines.Count / $parts)
+
+for ($i = 0; $i -lt $parts; $i++) {
+    $start = $i * $chunkSize
+    if ($start -ge $lines.Count) { break }
+    $end = [math]::Min($lines.Count - 1, $start + $chunkSize - 1)
+    $out = "$dir\log_p$($i + 1).txt"
+    [IO.File]::WriteAllLines($out, $lines[$start..$end])
+    Write-Output "Creado $out ($($end - $start + 1) lineas)"
+}
+
 ######### PROMPT DE TEST
 
 Solo lectura, no modifiques ni borres ningun archivo: usa un script Python en Temp para inspeccionar y resumir con detalle la estructura y las 150 primeras lineas de gpu/vk/vk_main.cpp y gpu/vk/vk_texture.cpp
