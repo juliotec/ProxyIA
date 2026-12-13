@@ -1061,11 +1061,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     sig_raw = "|".join(sig_list)
                 else:
                     tools_detail = "respuesta_final"
-                    sig_raw = f"TEXT:{out_text.strip()}"
+                    sig_raw = ""
 
                 alerts = []
                 prev_err = bool(meta_in and 'ERR,' in meta_in.get('trigger_info', ''))
-                loop_flag = check_loop(sig_raw, prev_err).strip()
+                loop_flag = check_loop(sig_raw, prev_err).strip() if sig_raw else ""
                 if loop_flag:
                     alerts.append(loop_flag)
                     with STATE_LOCK:
