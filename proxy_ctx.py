@@ -25,11 +25,8 @@ RESCUE_MIN_PREV_MSGS = 6    # Minimo de mensajes previos antes de detectar compa
 RESCUE_DROP_MSGS = 4        # Caida minima de mensajes para disparar rescate post-compactacion
 RESCUE_MIN_CUR_MSGS = 1     # Minimo de mensajes restantes tras compactacion (soporta 1 mensaje)
 PROG_REMIND_STEP = 3       # Paso a partir del cual se recuerda crear PROGRESS_FILENAME si falta
-READ_HIST_LEN = 10          # Ventana de firmas recientes para detectar lecturas duplicadas
-SIG_HIST_LEN = 6            # Ventana de firmas normalizadas para detectar bucles similares
-EXACT_SIG_HIST_LEN = 4      # Ventana de firmas exactas para detectar repeticiones identicas
-LOOP_EXACT_THRESH = 2       # Repeticiones exactas para disparar ALERTA LOOP
-LOOP_SIMILAR_THRESH = 5     # Repeticiones similares para disparar ALERTA LOOP
+LOOP_EXACT_THRESH = 3       # Llamadas identicas CONSECUTIVAS para disparar ALERTA LOOP
+LOOP_SIMILAR_THRESH = 5     # Llamadas similares CONSECUTIVAS para disparar ALERTA LOOP
 BLOCK_TOOLS_MAX_TOK = 2048  # Limite de tokens de salida cuando se bloquean herramientas por bucle
 MAX_THINK_ALERT = 12000     # Caracteres de pensamiento sin salida antes de lanzar alerta
 STUTTER_MIN_OUT_CHARS = 1200 # Caracteres minimos de salida antes de revisar bucle de texto
@@ -74,26 +71,24 @@ SYS_CACHE = {"hash": "", "has_copilot": False, "md": [], "code": []}
 HTTP_OPENER = urllib.request.build_opener()
 
 STATE_LOCK = threading.RLock()
-RE_READ_CMD = re.compile(r"(?:get-content|select-string|readalllines|readalltext|\.read\(|open\(|print\(s\[|\bcat\s|\btype\s|\bhead\s|\btail\s)", re.I)
 RE_WS_DIR = re.compile(r"(?:Working directory|Workspace|Current directory|CWD)\s*:\s*([A-Za-z]:\\[^\r\n<>\"'|?*]+)", re.I)
 
 STATE = {
     "order_num": 0,
     "last_user_hash": "",
     "step_num": 0,
-    "recent_sigs": [],
-    "recent_exact_sigs": [],
-    "repeat_count": 0,
+    "last_norm_sig": "",
+    "last_exact_sig": "",
+    "consec_similar": 0,
+    "consec_exact": 0,
     "warn_loop": False,
     "force_break_loop": False,
-    "warned_this_order": False,
     "prog_reminded": False,
     "fast_mode": False,
     "fast_budget": None,
     "fast_effort": None,
     "prev_msg_cnt": 0,
     "just_pruned": False,
-    "recent_reads": [],
 }
 
 
@@ -443,10 +438,10 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     block_tools = False
     with STATE_LOCK:
         if STATE.pop("force_break_loop", False):
-            runtime_hints.append("[AVISO CRITICO DEL PROXY: Acabas de repetir una llamada o ciclo de lectura/herramienta (incluso cambiando numeros de archivo o rangos). PROHIBIDO repetirlo: usa la informacion que ya tienes en pantalla y responde o avanza al siguiente paso ahora. NO escribas bloques <tool_call>, <function=...> ni XML de funciones: las herramientas estan deshabilitadas en este turno. Responde con texto plano unicamente, sin llamadas a funciones.]")
+            runtime_hints.append("[AVISO CRITICO DEL PROXY: Repetiste exactamente la misma llamada 3 veces consecutivas. PROHIBIDO repetirla: usa la informacion que ya tienes en pantalla y responde o avanza al siguiente paso ahora. NO escribas bloques <tool_call>, <function=...> ni XML de funciones: las herramientas estan deshabilitadas en este turno. Responde con texto plano unicamente, sin llamadas a funciones.]")
             block_tools = True
         elif STATE.pop("warn_loop", False):
-            runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir exactamente la misma llamada. NO la vuelvas a ejecutar: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
+            runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir una llamada identica o muy similar. NO la vuelvas a ejecutar igual: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
         cur_msgs = len(non_sys)
         is_title_req = (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0
         if is_title_req:
@@ -466,9 +461,9 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             STATE["last_user_hash"] = user_digest
             STATE["order_num"] += 1
             STATE["step_num"] = 0
-            STATE["recent_sigs"] = []; STATE["recent_exact_sigs"] = []
-            STATE["repeat_count"] = 0; STATE["warn_loop"] = False; STATE["warned_this_order"] = False; STATE["prog_reminded"] = False
-            STATE["recent_reads"] = []; STATE["just_pruned"] = False
+            STATE["last_norm_sig"] = ""; STATE["last_exact_sig"] = ""
+            STATE["consec_similar"] = 0; STATE["consec_exact"] = 0
+            STATE["warn_loop"] = False; STATE["prog_reminded"] = False; STATE["just_pruned"] = False
             label = f"[ORDEN #{STATE['order_num']}]"
             trigger_info = f'UserReq({len(real_user_txt)}c): "{compact_snippet(real_user_txt, 220)}"'
         else:
@@ -518,28 +513,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             status_tag = "ERR" if is_err else "OK"
             trigger_info = f'PrevTool({t_name}={status_tag}, {len(last_txt)}c): "{compact_snippet(last_txt, 200)}"'
 
-            is_read = (
-                t_name in ("get_file", "view", "view_range", "grep", "read")
-                or (
-                    t_name in ("shell", "powershell", "bash")
-                    and bool(RE_READ_CMD.search(real_args))
-                )
-            )
-            if is_read and not is_err:
-                r_sig = hashlib.sha1(real_args.encode("utf-8", errors="ignore")).hexdigest()
-                r_hist = STATE.setdefault("recent_reads", [])
-                is_dup_read = r_sig in r_hist
-                r_hist.append(r_sig)
-                if len(r_hist) > READ_HIST_LEN:
-                    del r_hist[0]
-                if is_dup_read and not block_tools:
-                    if not STATE.get("warned_this_order"):
-                        STATE["warned_this_order"] = True
-                        runtime_hints.append("[AVISO DEL PROXY: Ya leiste exactamente este mismo archivo/rango en esta orden. NO repitas la lectura: usa los datos que ya tienes o cambia de estrategia ahora mismo.]")
-                    else:
-                        runtime_hints.append("[AVISO ANTI-LOOP PROXY: Insististe en repetir la misma lectura. Las herramientas estan deshabilitadas en este turno: NO escribas XML ni <tool_call>, responde en texto plano resumiendo lo que ya tienes.]")
-                        block_tools = True
-            elif not os.path.isfile(active_prog_path) and STATE["step_num"] >= PROG_REMIND_STEP and not STATE.get("fast_mode"):
+            if not os.path.isfile(active_prog_path) and STATE["step_num"] >= PROG_REMIND_STEP and not STATE.get("fast_mode"):
                 if not STATE.get("prog_reminded"):
                     STATE["prog_reminded"] = True
                     runtime_hints.append(f"[RECORDATORIO PROXY: Llevas varios pasos en esta tarea y aun no existe {active_prog_path}. Crealo si vas a modificar archivos o ejecutar comandos de trabajo.]")
@@ -744,31 +718,32 @@ def has_text_stutter(text: str) -> bool:
 def check_loop(sig_raw: str, prev_err: bool = False) -> str:
     if not sig_raw:
         return ""
-    norm = sig_raw
-    norm = re.sub(r'\becho\s+(?:"[^"]*"|\x27[^\x27]*\x27|\S+)', 'echo "', norm, flags=re.I)
+    norm = re.sub(r'\becho\s+(?:"[^"]*"|\x27[^\x27]*\x27|\S+)', 'echo "', sig_raw, flags=re.I)
     digest = hashlib.sha1(norm.encode("utf-8", errors="ignore")).hexdigest()
     exact_digest = hashlib.sha1(sig_raw.encode("utf-8", errors="ignore")).hexdigest()
     with STATE_LOCK:
-        recent = STATE.setdefault("recent_sigs", [])
-        recent_exact = STATE.setdefault("recent_exact_sigs", [])
-        is_repeat = digest in recent
-        is_exact = exact_digest in recent_exact
-        recent.append(digest)
-        recent_exact.append(exact_digest)
-        if len(recent) > SIG_HIST_LEN:
-            del recent[0]
-        if len(recent_exact) > EXACT_SIG_HIST_LEN:
-            del recent_exact[0]
-        if is_repeat and not prev_err:
-            STATE["repeat_count"] += 1
-            threshold = LOOP_EXACT_THRESH if is_exact else LOOP_SIMILAR_THRESH
-            if STATE["repeat_count"] < threshold:
-                if is_exact and STATE["repeat_count"] == 1 and not STATE.get("warned_this_order"):
-                    STATE["warn_loop"] = True
-                    STATE["warned_this_order"] = True
-                return ""
-            return f" [ALERTA LOOP x{STATE['repeat_count'] + 1}]"
-        STATE["repeat_count"] = 0
+        if prev_err:
+            STATE["last_norm_sig"] = ""
+            STATE["last_exact_sig"] = ""
+            STATE["consec_similar"] = 0
+            STATE["consec_exact"] = 0
+            return ""
+        if exact_digest == STATE.get("last_exact_sig"):
+            STATE["consec_exact"] = STATE.get("consec_exact", 1) + 1
+        else:
+            STATE["last_exact_sig"] = exact_digest
+            STATE["consec_exact"] = 1
+        if digest == STATE.get("last_norm_sig"):
+            STATE["consec_similar"] = STATE.get("consec_similar", 1) + 1
+        else:
+            STATE["last_norm_sig"] = digest
+            STATE["consec_similar"] = 1
+        ce = STATE["consec_exact"]
+        cs = STATE["consec_similar"]
+        if ce >= LOOP_EXACT_THRESH:
+            return f" [ALERTA LOOP x{ce}]"
+        if cs >= LOOP_SIMILAR_THRESH or ce == 2:
+            STATE["warn_loop"] = True
         return ""
 
 

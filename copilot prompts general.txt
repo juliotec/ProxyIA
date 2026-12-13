@@ -1,11 +1,3 @@
-######### Reinicia proxy en powershell
-
-Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like '*proxy_ctx.py*' } | ForEach-Object { taskkill /PID $_.ParentProcessId /T /F >$null 2>&1; Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }; Start-Process "cmd.exe" -ArgumentList '/c "C:\Julio\Desarrollo\iniciar_proxy.bat"'
-
-######### Resume el proxy.log para enviar a la IA
-
-$raw = Get-Content "C:\Julio\Desarrollo\proxy.log" -Raw; $clean = [regex]::Replace($raw, '(?ms)^\[[^\]]+\] \[ORDEN #\d+(?: \| PASO #\d+)?\] \[THINK-FULL[^\r\n]*\r?\n.*?^<<< \[END-THINK\]\r?\n?', ''); $clean = [regex]::Replace($clean, '(?m)^\[[^\]]+\] \[ORDEN #\d+(?: \| PASO #\d+)?\] \[SYS-CHECK:[^\r\n]*\r?\n?', ''); if ($clean.Length -gt 1500000) { $clean = $clean.Substring($clean.Length - 1500000) }; [IO.File]::WriteAllText("C:\Julio\Desarrollo\proxy_resumen.log", $clean, [Text.UTF8Encoding]::new($false))
-
 ######### Tabla comparativa final (completa con mediciones de VRAM/RAM)
 
 -c	    Modelo / Config                       VRAM dedicada / Excedida en RAM	Velocidad real en agente (Prompt / Gen)
@@ -17,6 +9,13 @@ $raw = Get-Content "C:\Julio\Desarrollo\proxy.log" -Raw; $clean = [regex]::Repla
 81920	Qwen3.8 80K (8 / 8)	                  15.199 GB / +2.313 GB en RAM	    288.2 t/s prompt / 29.0 t/s gen (21.8–39.8 t/s)
 90112	Qwen3.8 88K (8 / 8)	                  15.161 GB / +2.712 GB en RAM	    348 t/s prompt / 14.2–17.9 t/s gen
 
+######### Reinicia proxy en powershell
+
+Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -like '*proxy_ctx.py*' } | ForEach-Object { taskkill /PID $_.ParentProcessId /T /F >$null 2>&1; Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }; Start-Process "cmd.exe" -ArgumentList '/c "C:\Julio\Desarrollo\iniciar_proxy.bat"'
+
+######### Resume el proxy.log para enviar a la IA
+
+$raw = Get-Content "C:\Julio\Desarrollo\proxy.log" -Raw; $clean = [regex]::Replace($raw, '(?ms)^\[[^\]]+\] \[ORDEN #\d+(?: \| PASO #\d+)?\] \[THINK-FULL[^\r\n]*\r?\n.*?^<<< \[END-THINK\]\r?\n?', ''); $clean = [regex]::Replace($clean, '(?m)^\[[^\]]+\] \[ORDEN #\d+(?: \| PASO #\d+)?\] \[SYS-CHECK:[^\r\n]*\r?\n?', ''); if ($clean.Length -gt 1500000) { $clean = $clean.Substring($clean.Length - 1500000) }; [IO.File]::WriteAllText("C:\Julio\Desarrollo\proxy_resumen.log", $clean, [Text.UTF8Encoding]::new($false))
 
 ######### REVISAR MEMORIA EXTENDIDA
 
@@ -30,7 +29,7 @@ $limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "ht
 
 $dir = "C:\Julio\Desarrollo"
 $lines = [IO.File]::ReadAllLines("$dir\proxy.log")
-$parts = 5
+$parts = 8
 $chunkSize = [math]::Ceiling($lines.Count / $parts)
 
 for ($i = 0; $i -lt $parts; $i++) {
