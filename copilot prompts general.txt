@@ -29,7 +29,7 @@ $limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "ht
 
 $dir = "C:\Julio\Desarrollo"
 $lines = [IO.File]::ReadAllLines("$dir\proxy.log")
-$parts = 8
+$parts = 3
 $chunkSize = [math]::Ceiling($lines.Count / $parts)
 
 for ($i = 0; $i -lt $parts; $i++) {
