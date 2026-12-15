@@ -29,7 +29,7 @@ $limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "ht
 
 $dir = "C:\Julio\Desarrollo"
 $lines = [IO.File]::ReadAllLines("$dir\proxy.log")
-$parts = 3
+$parts = 11
 $chunkSize = [math]::Ceiling($lines.Count / $parts)
 
 for ($i = 0; $i -lt $parts; $i++) {
@@ -96,210 +96,20 @@ Verifica este hallazgo en el código y procede según nuestras políticas: si es
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-### vk_jobs.cpp (200)
-- [Bajo] worker:62-63 / jobs_push_serial:119-120 — SetThreadPriority/SetThreadDescription sin #ifdef _WIN32: patron existente en todo el backend (vk_draw, vk_replay, vk_framegen); no compila en Linux. Incoherencia de portabilidad, no bug.
-- [Bajo] jobs_push_serial:139-140 — `std::function<void()> between = pipeline_cache_between_builds; run_guarded(between);`: si pipeline_cache_between_builds es un std::function nulo, run_guarded lo llama y lanza std::bad_function_call, logueado (max 20). En la practica se asigna antes de usar; si no, ruido de log.
-- [Bajo] jobs_push_serial — no incrementa `pending`: jobs_pending() no cuenta los jobs serial (ni su worker lo decrementa). Si algo usa jobs_pending() para decidir "todo terminado", los serial quedan fuera. Asumido intencional (los serial no usan flags de jobs_wait).
-- [Bajo] jobs_wait:159-171 — roba el job del flag y lo ejecuta en el thread del draw (unlock, run, re-lock): si el job es largo (build de pipeline de 0.3-2 s), el draw thread se bloquea — pero es justo el punto: el draw esperaba ese job. El comentario (Mako RX 6600, 118 s atrasado) lo justifica. Correcto por diseño.
-- [Bajo] jobs_wait:160-171 — solo roba el PRIMERO en cola con ese flag (break tras el primero): si hubiera dos jobs con el mismo flag en cola, el segundo queda para un worker. En la practica un flag = un job. Correcto.
-- [Bajo] start:89-90 — threads detachados; `started = true` se escribe bajo mu (jobs_push lo llama con el lock): sin race. Los workers son eternos (no hay shutdown): en el teardown del device, los workers quedan esperando en work_cv para siempre; al salir el proceso, el OS los recoge. Aceptable.
-- [Bajo] run_guarded:39-43 — dos `static std::atomic<int> logged` separados (uno por catch): cada uno cuenta hasta 20; un job que lanza no-std::exception y otro std::exception pueden logear 40 en total. Trivial.
-- [Bajo] jobs_hurry:180-184 — move+erase+push_front bajo lock: O(n) en el deque (n = jobs en cola, tipicamente <100). Correcto.
-
-### vk_formats.cpp (208)
-- [Bajo] depth24_or_32:56-57 — `known[2]` indexado por `d24 == VK_FORMAT_D24_UNORM_S8_UINT ? 1 : 0`: dos entradas fijas (X8_D24 y D24_S8); si se llamara con otro formato, colisionaria con la entrada 0. Solo se llama con esos dos (lineas 150, 152). Correcto pero fragil.
-- [Bajo] depth24_or_32:68 — `k = (q.optimalTilingFeatures & twin) == twin ? 0 : 1;` (logico invertido intencional: k=1 significa "usar el d24 original"): el nombre k=1 = "kept" (se mantiene el d24). Confuso pero correcto: k=1 -> return d24; k=0 -> return d32.
-- [Bajo] depth24_or_32:55-74 — logica: k=1 si d24 soportado (render+sample); si no, k=0 si el twin d32 lo es (render+sample+transfer), k=1 (se mantiene d24) si tampoco: return k ? d24 : d32. Los logs coinciden con el k. Correcto.
-- [Bajo] astc_native:31-38 — `static signed char known` lazy init sin lock: data race teorico si dos threads llaman a la vez; en la practica un solo thread llama a vk_format durante el init. Patrón repetido (r5g5b5a1_sampled, depth24_or_32).
-- [Bajo] vk_format:82 — `(nvn_format - 0x79) % 14`: 0x79..0x94 = 30 valores = 14 LDR + 14 SRGB (0x87..0x94); el % 14 mapea ambos rangos a la misma tabla de bloques; srgb por `>= 0x87`. Correcto (0x79+14=0x87).
-- [Bajo] vk_format:80 — maintenance5: RGB5A1/RGB5 -> A1B5G5R5_UNORM_PACK16_KHR sin swap en el view (comentario 78); sin maintenance5 -> A1R5G5B5_UNORM_PACK16 y el view swapea R/B (comentario 155). Consistente con la redefinicion de maintenance5 del bit-layout de A1B5G5R5.
-- [Bajo] vk_format:140 — A1BGR5 -> VK_FORMAT_UNDEFINED si el GPU no muestrea R5G5B5A1: el texture code debe manejar UNDEFINED (descartar la textura, "halos"). Correcto por diseño.
-- [Bajo] vk_format:137-138 — BGR5A1/BGR5 (B en low bits NVN) -> A1R5G5B5_UNORM_PACK16 (R en low bits Vulkan): el mapeo invierte R/B respecto al bit-layout NVN; solo es correcto si vk_texture.cpp swapea R/B en el view al muestrear (como hace con RGB5A1, comentario 155). Asumido correcto por simetria; verificar en vk_texture.cpp (fuera de este lote).
-- [Bajo] nvn_block_size:199-202 — ASTC: bpb=16 fijo, w/h de la tabla (los bloques FUENTE, aunque la imagen los decodifique a RGBA8). Correcto para el upload.
-- [Bajo] nvn_block_size:197 — `host->fmt_bpb(format, &w, &h)`: usa la tabla del host para el bpb; para ASTC lo sobreescribe. Para el resto, el bpb del host debe coincidir con el de Vulkan (p. ej. BC1 = 8 bytes/4x4). Asumido correcto.
-
-### vk_gprof.cpp (270)
-- [Bajo] gprof_begin_recording:99 — `cur = slot`: variable global sin lock; si dos slots se arman en threads distintos, cur queda en el ultimo y find() solo busca en slots[cur]. En la practica el recorder arma un slot a la vez en el draw thread. Fragil si cambia.
-- [Bajo] gprof_begin:127 — `st->nq + 4 > kQ`: reserva 2 timestamps por begin/end; el check con +4 deja margen para un run. Correcto.
-- [Bajo] gprof_run:152-155 — mismo key consecutivo: solo items++ (sin nuevo timestamp): optimizacion correcta para draws repetidos del mismo programa.
-- [Bajo] gprof_collect:175 — `st.dirty = st.nq` para k==0 o up_sent: el upload cb no enviado no resetea (dirty se queda): el comentario lo dice; correcto.
-- [Bajo] gprof_collect:181 — vkGetQueryPoolResults sin VK_QUERY_RESULT_WAIT_BIT: si el GPU no termino, devuelve VK_NOT_READY y los spans se tiran (spans.clear). En la practica gprof_collect se llama tras esperar la submission; si no, datos perdidos (no corruptos). Aceptable para profiling.
-- [Bajo] gprof_collect:188 — `t[sp.qe] <= t[sp.qb] continue`: wrap-around de timestamp (64-bit, periodico cada ~2^32*period ns): si un span cruza el wrap, se descarta. Correcto.
-- [Bajo] gprof_report:235 — `label.substr(0, label.find(' '))`: si el label no tiene espacio, find=npos y substr(0,npos)=label entero: categoria = label completo. Correcto (los labels siempre tienen espacio o son prog XXX).
-- [Bajo] gprof_report:247 — `c.a.n / f` con f=double: division int64/double correcta; `100.0 * c.a.ns / std::max(active_ns[c.k], 1.0)` evita div por cero. Correcto.
-- [Bajo] GprofGlue:83-88 — RAII: begin en ctor, end en dtor con "glue: " + label: los spans de glue se agrupan por categoria "glue". Correcto.
-- [Bajo] line 15 — kSlots=48 coincide con kRecordings de vk_replay.cpp (comentario); si cambia uno y no el otro, out-of-bounds en slots[]. Aceptable (constante acoplada por comentario).
-
-### vk_bug_report.cpp (606)
-- [Bajo] picture_written:599 — `if (ticket == pic_late) late = std::move(pic_late_path), pic_late = 0; else pic_done = ticket, pic_ok = ok;`: el else asigna pic_done/pic_ok sin que nadie los espere (ticket ya expirado o nunca pedido); benigno, pero si un ticket viejo llega despues de UNO NUEVO pedido, pic_done = ticket viejo y un wait_picture(ticket nuevo) no lo ve (compara ==). Correcto por la monotonica de tickets.
-- [Bajo] copy_log:223 — `f.copied = fclose(dst) == 0`: si un fwrite intermedio fallo (disco lleno), copied=true igual; el report.txt lo dira por el tamano. Trivial.
-- [Bajo] copy_log:209-220 — lee hasta f.size (capturado al abrir): snapshot consistente aunque el juego siga escribiendo; las lineas se recogen en un buffer y se redactan una a una. Correcto.
-- [Bajo] value_shown:245 — `value[0]` con value vacio: operator[](0) en string vacio es valido en C++11 (devuelve \0); minus=false, digits falla, return false. Sin UB.
-- [Bajo] value_shown:237 — el valor vacio "" esta en la lista permitida: `NAME=` se muestra como vacio. Correcto (no es privado).
-- [Bajo] write:436-439 — hasta 99 intentos de carpeta por segundo (stamp + -k); si 99 reports caen en el mismo segundo, falla con mensaje. Correcto.
-- [Bajo] write:456 — `before = same_file(current_log, g0) ? g1 : exists(g0) ? g0 : g1`: si el log actual ES longshot_log.txt, toma .1 (el anterior); si no, toma g0 aunque sea el mismo archivo (y la linea 459 evita copiarlo dos veces). Correcto.
-- [Bajo] start:577-584 — thread detachado: `in` se mueve por valor (Inputs con strings: copia); report_state CAS impide dos reports a la vez. El thread no se puede cancelar: si write() cuelga (disco), report_state queda kSaving para siempre. Aceptable (menu lo muestra).
-- [Bajo] fill_here:404-412 — GetFinalPathNameByHandleA de stderr: MAX_PATH*3+16; un path de red >~700 chars se trunca (n >= sizeof path) y se descarta. Correcto.
-- [Bajo] cpu_name:304-308 — __cpuid(0x80000000) sin cpuid() primero: en x86 siempre existe. Correcto.
-- [Bajo] os_text:346-353 — RtlGetVersion por GetProcAddress (GetVersionEx miente con manifest): correcto; detecta Wine por wine_get_version.
-- [Bajo] line 28 — `#undef min`/`#undef max` tras windows.h: local al archivo (header ya incluido antes en otros TUs no se ve). Correcto.
-
-### vk_bank.cpp (447)
-- [Bajo] register_texture_copy:161 — `tex_regs.resize(id + 1024)`: un id grande (hasta 1<<20) reserva el vector completo: ~1M TexReg (~100 B) = pico de ~100 MB en el peor caso. En la practica los ids son pequenos; worst-case solo.
-- [Bajo] cs_layout:80-107 — `by_serial` con mutex, cleared a >4096 serials: tras el clear, cada serial re-hace gpu_read de su control section (2 lecturas GPU por stage). Si el juego usa >4096 serials distintos en rotacion, re-leido periodico; trivial.
-- [Bajo] driver_bank:247-253 — 640 llamadas a driver_bank_word por banco; para stage 5 cada llamada toma el mutex de cs_layout + lookup en unordered_map: ~640 lock/unlock por fill de banco (uncontended, nanosegundos). CPU trivial por draw.
-- [Bajo] pointer_table:261-321 — cache thread_local por (bind_gen, &s, stage): si bind_gen cambia en cada bind, el scan se repite por draw (lee los ssbo <= 256 B del stage, max 32 words c/u, via memory_read_as_submitted): coste CPU por draw de compute/task/mesh; acotado (pocos buffers pequenos).
-- [Bajo] pointer_table:283 — filtro de punteros: (v & 3)==0, 32..40 bits, gpu_guest, no ya bound: heuristic para distinguir punteros de datos; si el juego guarda datos con ese aspecto en ssbo pequenos, falsos positivos (regiones de pool de mas); solo afecta a la tabla de punteros (EvilOOT).
-- [Bajo] pointer_table:309-318 — path no-compute: fusion de punteros cercanos (<64 MB) en regiones de 1 MB; `i++, regions--` para saltar un pointer sin pool end: correcto.
-- [Bajo] cs_layout_of:72-77 — push = (c[0x51] * 4 + 15) & ~15: area de push constants redondeada a 16; si c[0x51] > 255 es uint8 (max 255*4=1020 bytes): correcto.
-- [Bajo] descriptor_ok:134-149 — VirtualQuery por registro de descriptor (solo si el puntero no esta en guest): coste por registro, no por frame. Correcto (y evita el bug de "halos bloqueados" comentado).
-- [Bajo] register_sampler_copy:210 — memcmp de todo nvn_samp_par para detectar cambio: solo bumpa samp_gen si cambia (optimizacion del cache de sampler_for). Correcto.
-- [Bajo] driver_bank_fill:323-375 — version "bulk" de driver_bank_word (memset + puts): misma logica, menos overhead; se usa donde se puede. Correcto.
-- [Bajo] line 13-15 — `#define NOMINMAX` + windows.h sin guardas: solo-Windows (VirtualQuery en descriptor_ok); el backend es solo-Windows en la practica.
-
-### vk_dump.cpp (479)
-- [Bajo] dump_request:284-287 — targets/counts.push_back sin lock: si se llama desde otro thread que el draw (dump_present itera targets), data race. En la practica lo llama la fila del menu en el draw thread; fragil si cambia.
-- [Bajo] dump_image:313-411 — por cada step dumpado crea image+buffer GPU (blit a dump_width=320 por defecto; depth a full size, p. ej. 3840x2160x4 = 33 MB): solo modo debug armado; se destruyen en dump_write.
-- [Bajo] dump_write:454 — invalidate_mapped con it.w*it.h*(depth_bytes?depth_bytes:16): en el path color it.w/it.h ya son los escalados (buffer w*h*16); en depth, full size. Correcto.
-- [Bajo] write_item:194 — `(v - mn[c]) * 255 / range`: aritmetica int64 sin overflow (v/mn en rango int32). Correcto.
-- [Bajo] write_item:145 — `nan += bad_nan, inf += bad_inf && !bad_nan`: un texel con NaN e Inf a la vez cuenta como NaN; contabilidad del log. Correcto.
-- [Bajo] depth_to_float:104-127 — muestreo por nearest con (y*src_h/h)*src_w + x*src_w/w: si w/h no dividen, algunos texeles fuente se repiten/omite; solo para el dump. Correcto.
-- [Bajo] dump_buffer:426 — `n = min(n, 65536) & ~3ull`: si n<4, n=0 y return; correcto.
-- [Bajo] step_wanted:301-309 — lo/hi static inicializado una vez (getenv una vez); RX_VK_DUMP_STEPS=lo-hi. Correcto.
-- [Bajo] dump_present:256-282 — parseo de RX_VK_DUMP una vez (static parsed); armed_until = presents+counts[i]; seq=0 al armar. Correcto.
-- [Bajo] dump_image:398 — 3D: z = min(layer, depth>>level - 1), blit de un slice [z, z+1): solo un slice por dump (el layer pedido). Correcto.
-- [Bajo] line 11 — `#include <direct.h>` (Windows): _mkdir; el archivo no tiene portabilidad Linux (solo se usa en debug; el resto del backend si).
-
-### perf_report.cpp (521)
-- [Bajo] summarize:329 — `ticked(folder)` abre y lee el ini en el thread de present en cada summary (cada `period` s): I/O de disco en el camino critico; el archivo es pequeno (micros) pero es I/O en el frame. Aceptable (periodico, no por frame).
-- [Bajo] perf_report_init:418 — `std::atexit(at_exit)` por cada init: si perf_report_init se llama dos veces (reinit tras lost device), at_exit corre dos veces; at_exit usa try_to_lock, la segunda no hace nada. Correcto.
-- [Bajo] where_now:195-199 — `movie[0] - last_movie[0]`: si los contadores del host reinician (reset del subsystem), la diferencia es negativa y resta: contabilidad ligeramente errada; no afecta al juego.
-- [Bajo] perf_frame:432-450 — statics functionales (l_prof, l_readback, l_late...) no thread_local: perf_frame corre solo en el present thread (comentario 430-431); correcto.
-- [Bajo] perf_frame:471 — `summarize(false), since_summary = 0, where_now()`: summarize lanza un thread detached con copia del JSON (372) y limpia maps bajo mu; where_now re-setea current al mapa nuevo. Correcto.
-- [Bajo] summarize:372 — thread detached que captura dir/name/json por copia: sin acceso a estado global mutable (write_summary solo fs + send_mu); correcto.
-- [Bajo] send_summary:226-234 — shutting_down + try_lock: al salir no espera detras de un curl en vuelo; deja el summary en perf_pending para la proxima sesion. Correcto.
-- [Bajo] write_summary:300-308 — si pending >= kMaxPending, drena kDrainPerSummary y re-cuenta; si sigue lleno, descarta el nuevo (no escribe). Correcto (comentario 55-56).
-- [Bajo] write_summary:314-318 — write a .tmp + rename (atomico); si falla, remove tmp. Correcto.
-- [Bajo] read_machine:133-155 — parseo de system_text con find(" (")/find(" GB, "): fragil si cambia el formato de system_text (vk_bug_report); solo metadatos del report.
-- [Bajo] ticked:88-89 — `line.compare(0, 5, "send=")` sin saltar CR: si el ini es CRLF, la linea es "send=1\r" y atoi("1\r")==1 (atoi para en el no-digito). Correcto.
-
-### vk_xfer.cpp (546)
-- [Bajo] copy_t2t:421-451 — copy single->multisample no existe (solo MSAA->single por resolve): si el juego copia de una textura single a una MSAA, cae en el blit y se salta con warn(13) (samples != 1 en 435). Limitacion funcional, no crash.
-- [Bajo] copy_t2t:382-411 — BC->BC con !same_size no esta soportado (done=false -> warn(10)): los dos lados BC3 de tamanios distintos se salta. Raro en la practica.
-- [Bajo] copy_t2t:357-366 — RX_VK_LOG_COPY: `static int logged` sin lock (single draw thread); solo modo debug. Correcto.
-- [Bajo] clear_tex:474-479 — clear de color whole usa vkCmdClearColorImage en VK_IMAGE_LAYOUT_GENERAL sin texture_transition_layout previo (el depth si transita, 485): asume que la textura esta ya en GENERAL; si estaba en otro layout (p. ej. SHADER_READ_ONLY), el layout no se transiciona (la barrier de 465 no cambia layout). Fragil si cambia el tracking de layouts; en la practica el layout se transiciona al usar la textura.
-- [Bajo] clear_tex:462 — channel mask != 0xf: se ignora el mask y se limpia todo con el color (warn): by design (comentario).
-- [Bajo] clear_tex:488-538 — clear por region: un render pass por slice (slices = d o layers), copy_block_attachment antes/despus si hay blocks (BC): cada slice abre/cierra un VkRenderingInfo: overhead de N passes para un clear de volumen grande; amortizado (pocos clears).
-- [Bajo] clear_tex:506-507 — rw/rh con redondeo a bloques BC ((x+w+3)/4 - rx): correccion de region en bloques; si la region no esta alineada a bloques se trunca (por el diseno de BC, un bloque es la unidad).
-- [Bajo] copy (buffer<->tex):320-349 — buffer_side con overflow checks (165-166); d24_as_d32/d24s8_as_d32: el d32_to_d24 despues del copy (344) usa compute; memory_stamp_gpu + texture_gpu_wrote ordenado (comentario 348). Correcto.
-- [Bajo] copy:303-313 — CPU path: texture_read_texels para buffers no mapeados (el juego lee su propia subida); astc/d24 sin acceso CPU se salta con warn. Correcto.
-- [Bajo] resolve: (22-150) — level/layer/region del subresource, skip de mips, view_level/view_layer; overflow-safe. Correcto.
-- [Bajo] buffer_side:155-161 — wb/hb = ceil(w/bw); row = copy_stride o wb*bpb; check row % bpb == 0 && row >= wb*bpb && row/bw*bw <= UINT32_MAX: stride invalido -> warn + skip. Correcto.
-
-### vk_imgui.cpp (598)
-- [Bajo] init:423-431 — si ImGui_ImplVulkan_LoadFunctions o ImGui_ImplVulkan_Init fallan, el contexto ImGui creado en 423 (y su atlas) no se destruye: fugan al salir (solo camino de fallo; tried=true impide reintento).
-- [Bajo] linearize:261-266 — LUT lazy `if (!lut[255])`: correcto porque 255->255 siempre; no es thread-safe (single-thread por present).
-- [Bajo] hdr10_of:275-288 — LUTs static (lin, pq, pq_white) reconstruidos si opts.hdr_white cambia; no thread-safe (single-thread).
-- [Bajo] pixels:314-334 — GetPixelsAt puede devolver nullptr si el atlas no tiene la fila (fuera de rango); no se comprueba. En la practica rects vienen del atlas (UpdateRect dentro). Fragil si ImGui cambia.
-- [Bajo] update_texture:356 — si create_buffer falla (VRAM llena), retorna sin status: la textura se pide otra vez el frame siguiente (by design, 567-570).
-- [Bajo] record_to:537-554 — paleta de correccion de 128 entradas con hash (11r+37g+53b)%128: colisiones posibles (entry.original != c detecta y recalcula); correcto, con colision el ultimo color gana (entry se reutiliza para otro color -> se pinta mal hasta que otro vertice del mismo color lo fija). En la practica 128 entradas para una paleta pequena del menu: colisiones raras.
-- [Bajo] record_to:560-565 — dd->Textures se itera y luego se pone nullptr (566): si update_texture falla para una textura, textures_ok=false y el overlay se omite; la textura se reintenta el frame siguiente. Correcto.
-- [Bajo] begin:496-499 — DeltaTime con static last (thread_local no; single present thread): clamp a 0.25 s; primer frame 1/60. Correcto.
-- [Bajo] prebake:508-517 — to_bake/kept/baked_sizes se limpian y rellenan; bake_some hace max 4 por frame (rasteriza ~100 glyphs c/u): amortizado. Correcto.
-- [Bajo] script_fonts:158-193 — `done` y `system_merged` static: una vez por lenguaje y por archivo de sistema; merge() guarda bytes en script_data (vive todo el proceso, by design 196-197). Correcto.
-- [Bajo] name_fonts:198-209 — recorre names_shown_since y fusiona fuentes si faltan glyphs; IsGlyphInFont en body+strong (no heading): por el comentario (los nombres se dibujan en body/strong). Correcto.
-- [Bajo] reap:239-253 — swap-pop sin lock (single present thread); kFramesLater = kPresentSlotsMax+1 (comentario 231-237 explica por que no 4). Correcto.
-- [Bajo] layout:300-312 — barrier2 con srcAccessMask=0 en el primer (307-308: src_stage FRAG_SHADER, access 0): legal (ningun access previo que ordenar). Correcto.
-- [Bajo] update_texture:404-405 — flush_mapped tras empaquetar todos los rects: comentario "Sequential-write need not be coherent; publish every packed rectangle" — correcto.
-- [Bajo] update_texture:406-411 — layout UNDEFINED->TRANSFER_DST (create) o SHADER_READ_ONLY->TRANSFER_DST (update), copy, TRANSFER_DST->SHADER_READ_ONLY: layouts correctos.
-- [Bajo] record:593-596 — index fuera de swap_views -> image/view nulos -> record_to hace solo Render+reap (558-559 return tras texturas). Correcto.
-
-### vk_programs.cpp (834)
-- [Bajo] load_worker:329 — SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) sin #ifdef _WIN32: API solo-Windows; el archivo tiene otros bloques #ifdef _WIN32/#else (thread_major_faults, ram_total_mb), incoherencia de portabilidad (el backend es solo-Windows en la practica).
-- [Bajo] ProgramUse::begin:680 — `static thread_local std::unordered_set<uint64_t> seen` crece sin cota: cada serial usado se inserta y nunca se borra; si los serials de programa son monotonicos (no reciclados), en sesiones largas el set crece sin limite (memoria, lento).
-- [Bajo] ProgramUse::begin:679-683 — `last_serial[2]` + `seen`: el primer uso se reporta una vez por serial por thread; si dos threads usan el mismo serial, ambos reportan su propio "primer uso" (by design, per-thread).
-- [Bajo] load_worker:337-341 — worker por encima del cap duerme en bucle de 20 ms (wait_for) hasta que el cap sube o la cola se vacia: retardo maximo ~20 ms en la transicion loading->play; trivial.
-- [Bajo] workers_cap:322-323 — `load` clamp a [play, 16]: el cap de loading nunca puede ser menor que el de play (intencional por el comentario); si el usuario fija RX_VK_LOAD_WORKERS=4 y RX_VK_LOAD_WORKERS_LOADING=2, se usa 4.
-- [Bajo] workers_cap:322 — getenv+atoi de RX_VK_LOAD_WORKERS en static const (una vez): si la env cambia en runtime no se refleja; correcto para su uso.
-- [Bajo] load_at_create:561 — `static const bool unlisted` con getenv dos veces (RX_VK_LOAD_UNLISTED): inicializado una vez por thread en la primera llamada; correcto.
-- [Bajo] load_work:173 — `static thread_local std::unique_ptr<PipeNote> note` nunca se libera (thread_local): una PipeNote por thread de worker; trivial.
-- [Bajo] load_work:209 — `bytes += d.size - program_cache_code_in_record(...)`: si code_in_record > d.size (dano), bytes se hace negativo (int64_t); solo contabilidad del census.
-- [Bajo] load_work:254-264 — double-check de job.draw_waiting alrededor de la lectura del disco y la creacion del pipeline: evita hacer un pipeline que el draw ya no espera; correcto (race benigno).
-- [Bajo] load_publish:303-315 — publicado bajo job->mu; job_by_key.erase bajo jobs_mu; jobs_in_flight.fetch_sub con release: orden correcto, el pick publica (los workers nunca toman shader_mu, por el comentario 299-302).
-- [Bajo] programs_index:458 — `std::thread(load_worker, i).detach()` x n: threads detached, nunca se unen; mueren solo al salir el proceso. Aceptable (lifecycle del proceso).
-- [Bajo] programs_index:434-452 — index_ready como guard de una sola vez; si programs_index se llama en paralelo dos veces, ambos pueden pasar el check y duplicar trabajo (data race en index_notes etc.). En la practica se llama una vez desde vk_main; fragil si se cambia.
-- [Bajo] load_wait_note:406-431 — wait_worst_ns CAS loop correcto; wait_long_ns += ns (fetch_add) sin lock; marker_mu serializa la escritura del marker. Correcto.
-- [Bajo] programs_frames_note:489-505 — lacked_marked/wait_marked bajo marker_mu; correcto.
-- [Bajo] programs_load_wait:507-536 — si el job no ha empezado (state 0), el draw lo ejecuta en su thread (urgent); si ya va (state 1), espera en cv. draw_waiting se fija antes del CAS: el worker puede verlo y deferir pipelines. Correcto.
-- [Bajo] programs_created:626-654 — created_pending=1 (no ++): si dos creates en paralelo, el segundo no re-setea; created_this_frame.push_back sin lock hasta el lock_guard final (650). created_this_frame se toca bajo life_mu (650-653) y en programs_presented bajo life_mu (613-617). OK.
-- [Bajo] programs_freed:664-667 — purge de freed_serials > kFreedKeepS (30 s) en cada free: O(n) en la cola, amortizado. Correcto.
-- [Bajo] programs_presented:607-619 — last_present_ns.exchange + game_presents.fetch_add (relaxed); created_this_frame se procesa bajo life_mu. Correcto.
-- [Bajo] programs_census_log:773 — p99 = v[min(size-1, size*99/100)]: con size=1, min(0, 0)=0 ok; con size pequeno, index valido. Correcto.
-- [Bajo] descriptor_arrays_note:811-823 — array_limits_known sin lock la primera vez? No: esta bajo array_census_mu (814). Correcto.
-
-### vk_vma.cpp (890)
-- [Bajo] reaper(): thread detached; `reaping` es int no atómico, pero todos los accesos van bajo lock (verificado); `reap_now` modifica `reaping` bajo lock y decrementa fuera: ventana sin data race practico, estilo fragil.
-- [Bajo] alloc_sparse_block: fija `r.size = req.alignment` (el bloque = alignment): si el juego pide alignment > size real, sobredimensiona el bloque; no hay comprobacion de que alignment cubra el uso.
-- [Bajo] vram_usage: lee env statics (RX_VK_TEST_ALLOWED_MB/FILE/FOLLOW) y past_allowance: comportamiento depende del entorno en runtime; correcto como test knob, documentar.
-- [Bajo] create_image_in_class: `cr.alignment = max(mr->alignment, kClassAlign)` con vmaAllocateMemory + vmaCreateAliasingImage: correcto; el aliasing asume compatibilidad de formato dentro de la clase.
-- [Bajo] Fallback a system memory si VRAM llena (359-367): intencional (no fallar), pero puede ocultar OOM real en mediciones.
-- [BAJO] vk_coopmat.cpp:run_shader:232-235 — FUGA de recursos en el camino de timeout: si vkWaitForFences falla (5 s) tras haberse enviado el dispatch, se destruye solo el shader module y se retorna, fugando fence, command pool, descriptor pool, pipeline, pipeline layout, descriptor set layout, buffer y device memory. Es solo código de test de arranque (no en caliente), pero es una fuga real de objetos Vulkan.
-- [BAJO] vk_coopmat.cpp:run_shader:195 — vkAllocateDescriptorSets no comprueba su VkResult; si falla, set=0 y vkUpdateDescriptorSets con dstSet=0 es inválido.
-- [BAJO] vk_coopmat.cpp:run_shader:207 — vkAllocateCommandBuffers no comprueba su VkResult; si falla, cmd=0 y vkBeginCommandBuffer(0) es inválido.
-- [BAJO] vk_coopmat.cpp:run_shader:210 — vkBeginCommandBuffer no comprueba su VkResult.
-- [BAJO] vk_coopmat.cpp:run_shader:146 — vkBindBufferMemory no comprueba su VkResult.
-- [BAJO] vk_coopmat.cpp:run_shader:160,164 — vkCreateDescriptorSetLayout / vkCreatePipelineLayout no comprueban su VkResult.
-- [BAJO] vk_coopmat.cpp:run_shader:191 — vkCreateDescriptorPool no comprueba su VkResult.
-- [BAJO] vk_coopmat.cpp:run_shader:203 — vkCreateCommandPool no comprueba su VkResult.
-- [BAJO] vk_coopmat.cpp:run_shader:129 — vkCreateBuffer no comprueba su VkResult (si falla, buffer=0 y vkGetBufferMemoryRequirements(0) es inválido).
-- [BAJO] vk_coopmat.cpp:run_shader:229 — timeout de 5 s fijo; en una GPU muy lenta o con otro job en la cola, el test fallaría aunque el hardware sea correcto, forzando software_multiplies (fallback lento). Límite de robustez, no bug.
-- [BAJO] vk_coopmat.cpp:run_shader:169-177 — RequiredSubgroupSize=32 solo se encadena si dev.sg32_stages tiene COMPUTE; si el dispositivo no soporta 32 lanes en compute, el test puede correr con subgrupos de otro tamaño (resultado inválido no detectado).
-- [BAJO] vk_coopmat.cpp:coopmat_init:889-893 — RX_VK_NATIVE_MMA=0 desactiva nativo y retorna sin fijar mma_software; se asume que native_mma=false implica software en el caller (vk_main). Verificar interpretación.
-- [BAJO] vk_coopmat.cpp:override_order:925-938 — si el override da menos valores que order.size(), los restantes conservan el orden medido (mix) sin advertencia. Modo diagnóstico.
-- [BAJO] vk_coopmat.cpp:software_multiplies:757-762 — fija native_mma=true junto a mma_software=true; el nombre es contraintuitivo (native_mma=true indica que el lowering emite HMMA_nx2, que luego se baja a software). Coherente con el comentario, pero confuso.
-- [BAJO] vk_coopmat.cpp:to_half:30-37 — conversión float->half sin denormales/overflow/rounding; documentado "small integers only: exact". Solo tests.
-- [BAJO] vk_coopmat.cpp:choose_staged_b:674 — mma_software_staged_b = maxComputeSharedMemorySize (límite de la GPU, no el tamaño real del tile de 256 B/subgroup). Coherente con su nombre (límite disponible).
-- [BAJO] vk_coopmat.cpp:choose_software_form:706-750 — orden fijo Dot2/UnrolledF16/Unrolled; si "did not run" se loguea y continúa. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:894-901 — dos llamadas a vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR (cuenta + relleno); si n=0, shape/shape16 false -> software. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:922 — ok = measure_order() && test_multiply(); short-circuit correcto.
-- [BAJO] vk_coopmat.cpp:wmma16_init:802-807 — test_multiply_wmma16; si falla, desactiva fast/fused y software. Correcto.
-- [BAJO] vk_coopmat.cpp:build_shader:97-98,500-503 — built-ins LocalInvocationId/GlobalInvocationId/SubgroupLocalInvocationId como Input; correcto para compute.
-- [BAJO] vk_coopmat.cpp:software_test_input:550 — half() | half() << 16: << tiene mayor precedencia que |, correcto.
-- [BAJO] vk_coopmat.cpp:software_words_compare:602-621 — tolerancia 2 ulps; nan_as_one normaliza NaN. Correcto.
-- [BAJO] vk_coopmat.cpp:measure_order:281-304 — find() O(count*32*count), trivial. Correcto.
-- [BAJO] vk_coopmat.cpp:run_shader:240-247 — en "pipeline creation failed" se destruye module/layout/dsl/buffer/memory; correcto.
-- [BAJO] vk_coopmat.cpp:run_shader:236 — vkDestroyFence(0) es legal no-op. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:839 — frag_nan_guard = !e || atoi(e)!=0; "0" desactiva, resto activa. Documentado.
-- [BAJO] vk_coopmat.cpp:coopmat_init:843 — position_invariant de policy; el override RX_VK_NO_INVARIANT se lee en vk_main, no aquí.
-- [BAJO] vk_coopmat.cpp:coopmat_init:850-855 — graphics_table_loads con log de la razón si v=0 pero sería 1. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:862-875 — mesh_fallback_* lógica de env correcta.
-- [BAJO] vk_coopmat.cpp:coopmat_init:878-882 — fetch_bounds/fetch_bounds_buffers/nan_bits/mesh_fallback_strict_fmul de policy. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:885-888 — RX_VK_MMA_SOFTWARE=1 fuerza software antes de leer RX_VK_NATIVE_MMA. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:910-913 — solo 16x16x16 (RDNA3/4) -> wmma16_init. Correcto.
-- [BAJO] vk_coopmat.cpp:table_loads_wanted:815-819 — v=1 por defecto; 0 si no host_import o no device_addresses. Correcto.
-- [BAJO] vk_coopmat.cpp:shared_warp_wanted:823-825 — env vacía usa by_policy. Correcto.
-- [BAJO] vk_coopmat.cpp:software_unroll_wanted:639-642 — RADV o (RDNA4 y AMD_PROPRIETARY) por defecto. Correcto.
-- [BAJO] vk_coopmat.cpp:software_stage_b_wanted:633-635 — compute_pinned_32 y (env ? !off : RADV). Correcto.
-- [BAJO] vk_coopmat.cpp:software_dot2_wanted:626-628 — mixed_dot_f16 y (!env || !off). Correcto.
-- [BAJO] vk_coopmat.cpp:software_form_words:596-600 — genera input y corre shader. Correcto.
-- [BAJO] vk_coopmat.cpp:software_test_shader:470-535 — construye el shader de test; staged añade tiles y subgroup_id. Correcto.
-- [BAJO] vk_coopmat.cpp:software_test_input:538-581 — input determinista xorshift; warps especiales cada 8. Correcto.
-- [BAJO] vk_coopmat.cpp:console_a/b/c:55-57 — layout del console; verificado por el test. Correcto.
-- [BAJO] vk_coopmat.cpp:TestShader:60-71 — helper SPIR-V; word_ptr/word/store/at/pack/element. Correcto.
-- [BAJO] vk_coopmat.cpp:build_shader:73-119 — módulo base; capabilities, tipos, buffer, lane, body, entry point. Correcto.
-- [BAJO] vk_coopmat.cpp:run_shader:122-249 — dispatch 32 lanes; buffer host-visible; pipeline; fence; cleanup. Hallazgos de leak y comprobaciones anotados.
-- [BAJO] vk_coopmat.cpp:measure_order:254-308 — probe de layout; put/load/find. Correcto.
-- [BAJO] vk_coopmat.cpp:test_multiply:316-358 — test 16x8x16 vs CPU. Correcto.
-- [BAJO] vk_coopmat.cpp:test_multiply_wmma16:362-446 — test 16x16x16 con tiles; 256 elementos. Correcto.
-- [BAJO] vk_coopmat.cpp:choose_software_form:680-752 — elige forma de software por self-test. Correcto.
-- [BAJO] vk_coopmat.cpp:choose_staged_b:649-678 — B por workgroup memory si self-test coincide. Correcto.
-- [BAJO] vk_coopmat.cpp:software_dot2_extension_wanted:828-831 — combina unroll_wanted y dot2_wanted. Correcto.
-- [BAJO] vk_coopmat.cpp:table_loop_wanted:766-768 — env o RADV, y dynamic_indexing. Correcto.
-- [BAJO] vk_coopmat.cpp:mesh_pages_wanted:769-771 — env o INTEL_OPEN_SOURCE_MESA. Correcto.
-- [BAJO] vk_coopmat.cpp:coopmat_init:833-945 — función completa leída y verificada.
-
 Verifica estos hallazgos en el código y procede según nuestras políticas: si son válidos, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
 
 ######### Leer, Actualizar, Arreglar PR
 
-Lee, Analiza, Actualizaa, Edita, Arregla etc etc los PR #3560, #3559, #3558 y #3557 al parecer hay comentarios y piden solucionarlos, haslo de acuerdo a nuestras politicas
+Lee C:\Julio\Agente\UPSTREAM.md (State, Setup -> Measurements y Local longshot_vk.dll build), C:\Julio\Agente\PR-GUIDE.md (Measurements y Testing) y gpu/vk/switches.def.
+
+Objetivo: Ejecutar en mi RX 9070 XT el protocolo completo de Measurements de UPSTREAM.md y PR-GUIDE.md (compilar longshot_vk.dll localmente con RX_MARCH=x86-64-v3 para github/longshot-main solo vs github/longshot-main + cada rama una por una; correr cada DLL en bloque: primero main con warm-up + 2 corridas de 2 min quieto, y luego cada rama con warm-up + 2 corridas de 2 min quieto, reutilizando la medicion de main como Before para todas las ramas del mismo grupo; y publicar las tablas de FPS antes/despues y actualizar Testing en cada PR) para cubrir los puntos de juego pendientes (Still to test) de los PRs #925 (F6 en AMD Windows), #1033 (F9/F10), #1051 (F4), #1052 (F8/F9) y #3557 (F2):
+- Grupo A (con switches para forzar fallback DEPTH24 -> D32_SFLOAT + fallback de demote OpKill + ruta normal de #925): cubre #925, #1033, #1051 y #3557 (incluyendo arranque con cache caliente en #3557).
+- Grupo B (con switch para desactivar VK_EXT_depth_bias_control): cubre #1052.
+
+Crea inmediatamente C:\Julio\Agente\Longshot\progreso.md con este plan completo y siguelo paso a paso sin perder el hilo entre turnos (nunca lances longshot.exe tu mismo):
+- Step 1 (Preparacion y compilacion de todas las DLLs): Verifica MKWVK_API_VERSION entre el nightly en C:\Julio\Agente\LongshotLauncherJuego y github/longshot-main; lee gpu/vk/switches.def para sacar los switches exactos del Grupo A y Grupo B; compila con RX_MARCH=x86-64-v3 (usando Temp\vk-work-main y copiando OOT_WORK con robocopy /E a Temp\vk-work-<PR> segun UPSTREAM.md) la DLL de github/longshot-main y las 5 DLLs de main + cada rama (#925, #1033, #1051, #1052, #3557); respalda la DLL actual como longshot_vk.dll.bak e instala la DLL de main. Detente aqui y dame los switches exactos del Grupo A y avisame para que yo cierre el servidor LLM y corra el primer bloque.
+- Step 2 (Bloques del Grupo A — switches D24->D32 + demote OpKill): En cada turno que yo vuelva y te diga "listo", copia el ultimo longshot_log.txt a Temp\measure-<fecha>\ con el nombre que toque (warm-main-A, main-A-1, main-A-2, warm-925, 925-1, 925-2, warm-1033, 1033-1, 1033-2, warm-1051, 1051-1, 1051-2, warm-3557, 3557-1, 3557-2), verifica que el log registro la ruta activa sin errores, cambia la DLL instalada cuando toque pasar al siguiente bloque (main -> #925 -> #1033 -> #1051 -> #3557) y avisame que corrida sigue (warm-up o corrida 1/2 de 2 min quieto mirando exactamente la misma vista, sin menus ni pausas).
+- Step 3 (Bloques del Grupo B — switch sin VK_EXT_depth_bias_control): Al terminar #3557-2, instala de nuevo la DLL de main, indicame los switches exactos del Grupo B, y repite el mismo ciclo en Temp\measure-<fecha>\ para main-B (warm-main-B, main-B-1, main-B-2) y luego cambia a la DLL de #1052 (warm-1052, 1052-1, 1052-2).
+- Step 4 (Cierre, restauracion y publicacion en PRs): Al terminar 1052-2, restaura longshot_vk.dll.bak en el juego, limpia los worktrees y carpetas Temp\vk-work-*; calcula las medianas de FPS de cada corrida desde los logs guardados; actualiza ## Measurements (tabla Before/After con los hashes reales compilados, Verdict y lineas de log) y ## Testing (mueve lo probado de Still to test a Tested, manteniendo el texto completo del Test PC de UPSTREAM.md y dejando claro en #925 que queda pendiente NVIDIA/RADV en Test Farm) en los 5 PRs (#925, #1033, #1051, #1052, #3557); valida con scripts/check_pr_description.py; publica via forge.py pr update; sincroniza C:\Julio\Agente\Work\*.md; actualiza C:\Julio\Agente\UPSTREAM.md (State y Log) y borra progreso.md.
+
+Empieza ahora mismo por el Step 1.
