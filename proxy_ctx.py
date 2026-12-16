@@ -443,7 +443,7 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
         elif STATE.pop("warn_loop", False):
             runtime_hints.append("[AVISO DEL PROXY: Acabas de repetir una llamada identica o muy similar. NO la vuelvas a ejecutar igual: usa la salida que ya tienes en pantalla o cambia de estrategia ahora mismo.]")
         cur_msgs = len(non_sys)
-        is_title_req = (not tools) and cur_msgs == 1 and role_counts["asst"] == 0 and role_counts["tool"] == 0
+        is_title_req = (not tools)
         if is_title_req:
             STATE["prev_msg_cnt"] = 0
         prev_cnt = STATE.get("prev_msg_cnt", 0)
