@@ -29,7 +29,7 @@ $limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "ht
 
 $dir = "C:\Julio\Desarrollo"
 $lines = [IO.File]::ReadAllLines("$dir\proxy.log")
-$parts = 11
+$parts = 7
 $chunkSize = [math]::Ceiling($lines.Count / $parts)
 
 for ($i = 0; $i -lt $parts; $i++) {
@@ -100,31 +100,8 @@ Verifica estos hallazgos en el código y procede según nuestras políticas: si 
 
 ######### PROMPT MEASUREMENTS
 
-Lee C:\Julio\Agente\UPSTREAM.md (State, Setup -> Measurements y Local longshot_vk.dll build) y C:\Julio\Agente\PR-GUIDE.md (Measurements y Testing).
+Actualizar, Resolver los PR
 
-Necesito que prepares TODAS las DLLs y el script interactivo para correr los 7 bloques seguidos con el servidor LLM cerrado (nunca lances longshot.exe tu mismo). No hagas git fetch, no compares con origin/main remoto ni busques switches (ya sabemos que todo corre con defaults): usa directamente el commit local actual de github/longshot-main.
-
-Crea C:\Julio\Agente\Longshot\progreso.md y ejecuta estos pasos de inmediato:
-- Step 0 (Nightlies): Consulta una sola vez los runs 49669386148 (juliotec/L-Upstream, release.yml) y 49619903753 (juliotec/LL-Upstream, release.yml) con Tools\scripts\runs.py; si completaron con exito, registralo en C:\Julio\Agente\UPSTREAM.md (State y Log) y sigue directo al Step 1 sin detenerte.
-- Step 1 (Compilacion rapida de las 6 DLLs):
-  1. Verifica unicamente que MKWVK_API_VERSION del nightly instalado en C:\Julio\Agente\LongshotLauncherJuego coincida con el github/longshot-main local actual.
-  2. Compila con RX_MARCH=x86-64-v3 (usando Temp\vk-work-main) la DLL base de github/longshot-main local.
-  3. Compila rapido las 5 ramas (#925 fix/vk-unswizzle-sparse, #1033 feat/vk-d24-fallback, #1051 feat/vk-d24-readback, #3557 fix/vk-demote-helper-invocation, #1052 feat/vk-d24-depth-bias) haciendo git merge --no-edit de cada rama sobre ese mismo github/longshot-main local y copiando OOT_WORK de main con robocopy /E a Temp\vk-work-<PR> (segun UPSTREAM.md) para recompilar solo los archivos cambiados.
-  4. Guarda las 6 DLLs en C:\Julio\Agente\Temp\measure-<fecha>\dlls\ (longshot_vk_main.dll, longshot_vk_925.dll, longshot_vk_1033.dll, longshot_vk_1051.dll, longshot_vk_3557.dll, longshot_vk_1052.dll) + hashes.json con los hashes exactos compilados, y limpia los worktrees temporales (conservando Temp\vk-work-*).
-  5. Respalda la DLL actual del juego como longshot_vk.dll.bak e instala longshot_vk_main.dll como longshot_vk.dll.
-  6. Crea C:\Julio\Agente\Temp\measure-<fecha>\run_helper.ps1 (sin lanzar el juego: tras cada cierre del juego + Enter, copia longshot_log.txt como warm-main-A.txt, main-A-1.txt, main-A-2.txt, warm-925.txt, 925-1.txt, 925-2.txt, warm-1033.txt, 1033-1.txt, 1033-2.txt, warm-1051.txt, 1051-1.txt, 1051-2.txt, warm-3557.txt, 3557-1.txt, 3557-2.txt, warm-main-B.txt, main-B-1.txt, main-B-2.txt, warm-1052.txt, 1052-1.txt, 1052-2.txt —todo con defaults—, cambia la DLL entre bloques y al final restaura longshot_vk.dll.bak).
-  7. Borra progreso.md y dame el comando para ejecutar run_helper.ps1 cuando yo cierre el servidor LLM.
-
-
-
-Lee C:\Julio\Agente\UPSTREAM.md (State, Setup -> Measurements y Test PC) y C:\Julio\Agente\PR-GUIDE.md (Measurements, Testing y After ready).
-
-Ya cerre el servidor LLM y complete todas las corridas con defaults en mi RX 9070 XT usando las DLLs y hashes guardados en C:\Julio\Agente\Temp\measure-<fecha>\ (Grupo A: warm-main-A, main-A-1, main-A-2, warm-925, 925-1, 925-2, warm-1033, 1033-1, 1033-2, warm-1051, 1051-1, 1051-2, warm-3557, 3557-1, 3557-2; Grupo B / control de deriva: warm-main-B, main-B-1, main-B-2, warm-1052, 1052-1, 1052-2).
-
-Ejecuta el cierre completo ahora:
-1. Verifica que longshot_vk.dll.bak este restaurado como longshot_vk.dll en C:\Julio\Agente\LongshotLauncherJuego (restauralo si falta) y limpia las carpetas C:\Julio\Agente\Temp\vk-work-* y progreso.md si quedo en disco.
-2. Analiza los 21 logs en C:\Julio\Agente\Temp\measure-<fecha>\: confirma que cada corrida inicializo y corrio sin errores de Vulkan, extrae los FPS de cada corrida y calcula las medianas (Before = main-A o main-B segun el grupo; After = cada PR).
-3. Actualiza ## Measurements (tabla Before/After con los hashes reales de hashes.json, Verdict y lineas de log, indicando Settings and switches: defaults) y ## Testing (mueve los puntos probados en juego con defaults de Still to test a Tested con el texto completo del Test PC de UPSTREAM.md, dejando claro en #925 que queda pendiente NVIDIA/RADV en Test Farm) en los 5 PRs (#925, #1033, #1051, #1052, #3557).
-4. Valida cada cuerpo con Tools\Python\python.exe scripts/check_pr_description.py, publica solo via forge.py pr update <N> --body-file ... --comment-file ... (sin pr push, para no reiniciar CI), sincroniza C:\Julio\Agente\Work\*.md y registra todo en C:\Julio\Agente\UPSTREAM.md (State y Log).
-
-
+- Hay PR con conflictos resuelvelos
+- Hay PR contestados con requests a revisar, esta en el ultimo comentario lo que se tiene que resolver, recuerda que tu tienes la decision de todo, contesta y arregla, hay un boton de resolver codigo si lo resuelves presionalo debe existir una forma de hacerlo para que eso quede resuelto
+- Tu decide que hacer

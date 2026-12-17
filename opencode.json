@@ -25,7 +25,10 @@
   },
   "compaction": {
     "auto": true,
-    "prune": true
+    "buffer": 25000,
+    "keep": {
+      "tokens": 15000
+    }
   },
   "provider": {
     "local-rocm": {
@@ -34,9 +37,9 @@
       "options": {
         "baseURL": "http://127.0.0.1:1234/v1",
         "apiKey": "sk-local",
-        "timeout": 900000,
-        "chunkTimeout": 900000,
-        "headerTimeout": 900000
+        "timeout": 3600000,
+        "chunkTimeout": 3600000,
+        "headerTimeout": 3600000
       },
       "models": {
         "qwen3.8-27b": {
@@ -58,6 +61,3 @@
     }
   }
 }
-
-
-
