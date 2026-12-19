@@ -110,3 +110,8 @@ Verifica estos hallazgos en el código y procede según nuestras políticas: si 
 PR 925 y 1033
 
 • Revisar, arreglar y resolver los comentarios F# de los PR anteriormente mencionados que fueron publicados recientemente. Algunos tienen un botón de "Resolve conversation" apuntando al código; investiga la API para saber cómo presionar ese botón y así, cuando el F# haya sido arreglado, también se marque como resuelto.
+
+
+PR 925
+
+• Revisar, arreglar y resolver los comentarios F# de los PR anteriormente mencionados que fueron publicados recientemente.
