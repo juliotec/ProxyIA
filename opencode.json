@@ -25,7 +25,7 @@
   },
   "compaction": {
     "auto": true,
-    "buffer": 18000,
+    "buffer": 26000,
     "keep": {
       "tokens": 20000
     }

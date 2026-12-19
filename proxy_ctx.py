@@ -10,10 +10,10 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TARGET = "http://127.0.0.1:1235"
-MAX_PROMPT_TOKENS = 106000  # Dispara limpieza antes de tocar los 131,072 de la 9070 XT
-KEEP_TARGET_TOKENS = 75000  # Conserva tus instructiones completas + historial reciente con amplio margen
+MAX_PROMPT_TOKENS = 116000  # Dispara limpieza antes de tocar los 131,072 de la 9070 XT (deja margen amplio a OpenCode)
+KEEP_TARGET_TOKENS = 82000  # Conserva tus instrucciones completas + historial reciente con amplio margen
 MAX_GEN_TOKENS = 22528      # Evita bucles gigantes de escritura que llenen los 131,072 tokens
-FAST_SKIP_CHARS = 315000    # Debajo de 315k chars (~87.5k tok reales) evita llamadas HTTP previas de tokenizado
+FAST_SKIP_CHARS = 345000    # Debajo de 345k chars (~95.8k tok reales) evita llamadas HTTP previas de tokenizado
 PROGRESS_FILENAME = "progreso.md"  # Nombre del archivo de progreso en el workspace activo
 
 PROXY_PORT = 1234           # Puerto local donde escucha el proxy (127.0.0.1:PROXY_PORT)
@@ -32,8 +32,8 @@ MAX_THINK_ALERT = 12000     # Caracteres de pensamiento sin salida antes de lanz
 STUTTER_MIN_OUT_CHARS = 1200 # Caracteres minimos de salida antes de revisar bucle de texto
 STUTTER_REPEAT_THRESH = 4  # Repeticiones exactas de la misma linea/oracion para cortar el stream
 CHARS_PER_TOKEN = 3.6       # Factor aproximado de conversion de caracteres a tokens
-FAST_TEMP = 0.4            # Temperatura en modo #fast
-FAST_TOP_P = 0.85            # Top-p en modo #fast
+FAST_TEMP = 0.7            # Temperatura en modo #fast (ajustada para Muse Glimmer 1.5)
+FAST_TOP_P = 0.9             # Top-p en modo #fast
 FAST_PRES_PENALTY = 0.0     # Presence penalty en modo #fast
 FAST_MAX_TOKENS = 4096      # Maximo de tokens generados en modo #fast
 
@@ -85,7 +85,7 @@ STATE = {
     "force_break_loop": False,
     "prog_reminded": False,
     "fast_mode": False,
-    "fast_budget": None,
+    "fast_short": False,
     "fast_effort": None,
     "prev_msg_cnt": 0,
     "just_pruned": False,
@@ -314,18 +314,17 @@ def read_active_progress(prog_path: str, max_chars: int = MAX_PROGRESS_CHARS) ->
     return ""
 
 
-# Comandos rapidos de razonamiento al vuelo:
-#   #fast / #fast-<otro>              -> Esfuerzo minimo (low) y aplica temp=0.4, top_p=0.85, max_tokens=4096
-#   #fast-none/low/medium/high/xhigh   -> Delega esfuerzo nativo a llama-server (reasoning_effort)
-#   #fast-N (ej. #fast-200)            -> Limita <think> a N tokens con temp=0.35, top_p=0.9, max_tokens=8192
-EFFORT_LEVELS = {"none", "low", "medium", "high", "xhigh"}
+# Comandos rapidos de razonamiento al vuelo (Muse Glimmer 1.5):
+#   #fast / #fast-<otro>                                -> Esfuerzo minimo (low) y aplica temp=0.7, top_p=0.9, max_tokens=4096
+#   #fast-low / #fast-medium / #fast-high / #fast-xhigh -> Delega esfuerzo nativo a llama-server (reasoning_effort)
+EFFORT_LEVELS = {"low", "medium", "high", "xhigh"}
 RE_FAST_CMD = re.compile(r"(?:^|(?<=[\s>:]))#fast(?:-([^\s:\-\t\r\n]+))?(?:[\s:\-\t\r\n]+|$)", re.I)
 
 
 def apply_thinking_switch(messages: list) -> tuple:
-    """Devuelve (think_on, budget_override, effort_override)."""
+    """Devuelve (fast_short, effort_override)."""
     if not messages:
-        return True, None, None
+        return False, None
 
     last_role = messages[-1].get("role", "")
     last_user_idx = -1
@@ -337,8 +336,8 @@ def apply_thinking_switch(messages: list) -> tuple:
     if last_user_idx == -1:
         with STATE_LOCK:
             STATE["fast_mode"] = False
-            STATE["fast_budget"] = None; STATE["fast_effort"] = None
-        return True, None, None
+            STATE["fast_short"] = False; STATE["fast_effort"] = None
+        return False, None
 
     target = dict(messages[last_user_idx])
     txt = extract_text(target.get("content"))
@@ -348,28 +347,25 @@ def apply_thinking_switch(messages: list) -> tuple:
         if m_fast:
             STATE["fast_mode"] = True
             arg = (m_fast.group(1) or "").lower()
-            if arg.isdigit(): STATE["fast_effort"] = None; STATE["fast_budget"] = int(arg)
-            elif arg in EFFORT_LEVELS: STATE["fast_effort"] = arg; STATE["fast_budget"] = None
-            else: STATE["fast_effort"] = "low"; STATE["fast_budget"] = 0
+            if arg in EFFORT_LEVELS: STATE["fast_effort"] = arg; STATE["fast_short"] = False
+            else: STATE["fast_effort"] = "low"; STATE["fast_short"] = True
         elif last_role != "tool":
             STATE["fast_mode"] = False
-            STATE["fast_budget"] = None; STATE["fast_effort"] = None
-        budget = STATE["fast_budget"]; effort = STATE["fast_effort"]
-        think_on = False if (budget == 0 or effort == "none") else True
+            STATE["fast_short"] = False; STATE["fast_effort"] = None
+        fast_short = STATE["fast_short"]; effort = STATE["fast_effort"]
 
     if m_fast:
         if isinstance(target.get("content"), str):
-            target["content"] = RE_FAST_CMD.sub(" ", target["content"], count=1).strip()
+            target["content"] = RE_FAST_CMD.sub(" ", target["content"]).strip()
         elif isinstance(target.get("content"), list):
             parts = [dict(part) if isinstance(part, dict) else part for part in target["content"]]
             for part in parts:
                 if isinstance(part, dict) and isinstance(part.get("text"), str) and RE_FAST_CMD.search(part["text"]):
-                    part["text"] = RE_FAST_CMD.sub(" ", part["text"], count=1).strip()
-                    break
+                    part["text"] = RE_FAST_CMD.sub(" ", part["text"]).strip()
             target["content"] = parts
         messages[last_user_idx] = target
 
-    return think_on, budget, effort
+    return fast_short, effort
 
 
 def inspect_incoming(messages: list, tools: list = None, req_params: dict = None, tools_filter_info: tuple = (0, 0)) -> dict:
@@ -478,7 +474,6 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
             t_name = last_msg.get("name") or last_role or "step"
 
             real_tool = ""
-            real_args = ""
             try:
                 last_tc_id = last_msg.get("tool_call_id", "")
                 for m_prev, _prev_txt in reversed(non_sys[:-1]):
@@ -497,11 +492,9 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
                         matched = tcs[0]
                     fn0 = matched.get("function") or {}
                     real_tool = (fn0.get("name") or "").strip()
-                    real_args = str(fn0.get("arguments") or "")
                     break
             except Exception:
                 real_tool = ""
-                real_args = ""
             if real_tool:
                 t_name = real_tool
 
@@ -794,13 +787,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             body["tool_choice"] = "auto"
 
                 if is_chat:
-                    think_on, fast_budget, fast_effort = apply_thinking_switch(body.get("messages") or [])
-                    ctk = body.get("chat_template_kwargs")
-                    if not isinstance(ctk, dict):
-                        ctk = {}
-                    ctk["enable_thinking"] = think_on
-                    body["chat_template_kwargs"] = ctk
-                    if fast_budget == 0:
+                    fast_short, fast_effort = apply_thinking_switch(body.get("messages") or [])
+                    if fast_short:
                         body["reasoning_effort"] = "low"
                         body["temperature"] = FAST_TEMP
                         body["top_p"] = FAST_TOP_P
@@ -813,13 +801,6 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         if not isinstance(cur_max, int) or cur_max <= 0 or cur_max > MAX_GEN_TOKENS:
                             body["max_tokens"] = MAX_GEN_TOKENS
                         think_tag = f"EFFORT-{fast_effort.upper()}"
-                    elif isinstance(fast_budget, int) and fast_budget > 0:
-                        body["thinking_budget_tokens"] = fast_budget
-                        body["temperature"] = 0.35
-                        body["top_p"] = 0.9
-                        body["presence_penalty"] = FAST_PRES_PENALTY
-                        body["max_tokens"] = 8192
-                        think_tag = f"FAST-{fast_budget}"
                     else:
                         cur_max = body.get("max_tokens")
                         if not isinstance(cur_max, int) or cur_max <= 0 or cur_max > MAX_GEN_TOKENS:
@@ -934,7 +915,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         try:
                             _e = json.loads(line[6:])
                             _c0 = (_e.get("choices") or [{}])[0]
-                            if _c0.get("finish_reason") == "stop" and not out_parts and not tool_calls_acc:
+                            if _c0.get("finish_reason") == "stop" and not _c0.get("delta") and not out_parts and not tool_calls_acc:
                                 held_stop_chunk = chunk
                                 defer_write = True
                         except Exception:
@@ -1060,7 +1041,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     try:
                         retry_body = json.loads(raw_body.decode("utf-8"))
                         retry_msgs = list(retry_body.get("messages") or [])
-                        retry_msgs.append({"role": "user", "content": "[AVISO PROXY: Tu turno anterior termino vacio (0 texto y 0 llamadas a herramientas). Ejecuta directamente la herramienta del siguiente paso o entrega la respuesta final ahora.]"})
+                        retry_hint = "[AVISO PROXY: Tu turno anterior termino vacio (0 texto y 0 llamadas a herramientas). Ejecuta directamente la herramienta del siguiente paso o entrega la respuesta final ahora.]"
+                        if retry_msgs and retry_msgs[-1].get("role") == "tool":
+                            inject_hint_into_last_user(retry_msgs, retry_hint, prefer_last_tool=True)
+                        else:
+                            retry_msgs.append({"role": "user", "content": retry_hint})
                         retry_body["messages"] = retry_msgs
                         retry_raw = json.dumps(retry_body, separators=(",", ":")).encode("utf-8")
                         retry_hdrs = dict(headers)
@@ -1070,6 +1055,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             sep_evt = json.dumps({"choices": [{"index": 0, "delta": {"reasoning_content": "\n\n---\n"}}]})
                             self.wfile.write(f"data: {sep_evt}\n\n".encode("utf-8"))
                             self.wfile.flush()
+                        t_first_token = None
+                        held_stop_chunk = None
                         with HTTP_OPENER.open(retry_req, timeout=None) as r_resp:
                             while True:
                                 r_chk = r_resp.readline()
@@ -1088,6 +1075,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                                         if r_ch.get("finish_reason"):
                                             finish_reason = r_ch["finish_reason"]
                                         r_d = r_ch.get("delta") or {}
+                                        if r_d and t_first_token is None:
+                                            t_first_token = time.perf_counter()
                                         r_rt = r_d.get("reasoning_content") or r_d.get("reasoning")
                                         if isinstance(r_rt, str):
                                             think_parts.append(r_rt)
@@ -1113,6 +1102,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         out_text = "".join(out_parts)
                         out_chars = len(out_text)
                         retried_ok = True
+                        t_end = time.perf_counter()
+                        ttft_s = (t_first_token - t_start) if t_first_token else max(t_end - t_start, 0.001)
                         alerts.append("[PROXY-RETRY-EMPTY]")
                     except Exception:
                         pass
