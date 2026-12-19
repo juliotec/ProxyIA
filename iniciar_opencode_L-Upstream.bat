@@ -1,8 +1,8 @@
 @echo off
-title OpenCode - Longshot (Local ROCm)
+title OpenCode - L-Upstream (Local ROCm)
 
 set "OPENCODE_DIR=C:\Julio\Binarios\opencode"
-set "WORKSPACE_DIR=C:\Julio\Agente\Longshot"
+set "WORKSPACE_DIR=C:\Julio\Agente\L-Upstream"
 
 if not exist "%OPENCODE_DIR%\opencode.exe" (
     echo [ERROR] No se encontro opencode.exe en: %OPENCODE_DIR%
@@ -25,3 +25,4 @@ echo Workspace : %WORKSPACE_DIR%
 echo.
 
 "%OPENCODE_DIR%\opencode.exe"
+

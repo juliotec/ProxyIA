@@ -47,7 +47,15 @@ Solo lectura, no modifiques ni borres ningun archivo: usa un script Python en Te
 
 ######### PROMPT PARA ARREGLAR LOS MD
 
-Si aun se puede Audita, refactoriza y mejora libremente todos nuestros archivos de reglas, guías y notas (y crea o separa nuevos .md locales si lo consideras mejor) como tú consideres más limpio, claro y efectivo, dejándolos lo más pequeños, compactos y bien organizados posible según cómo tú los lees para reducir el consumo de tokens al mínimo sin perder nada de contexto. ÚNICA EXCEPCIÓN: PROHIBIDO modificar, mover o tocar los archivos oficiales del repositorio o de Tooling que no son nuestros (AGENTS.md, CONTRIBUTING.md, RELEASING.md, docs/, .claude/skills y el repo Tooling).
+Si aún se puede (si algún archivo ya está compacto y claro, déjalo tal cual sin forzar cambios), audita, refactoriza y mejora libremente estos 6 archivos locales de reglas, guías y notas para reducir el consumo de tokens al mínimo sin perder ninguna regla ni dato:
+1. copilot-instructions.md
+2. git-workflow.instructions.md
+3. vulkan-dev.instructions.md
+4. team-chat.instructions.md
+5. PR-GUIDE.md
+6. UPSTREAM.md
+
+IMPORTANTE: RECUERDA QUE TÚ SERÁS LA QUE LOS VA A LEER, por lo que evalúa activamente separar bloques grandes o especializados (como reglas de terminal/edición, mediciones locales o herramientas) en nuevos archivos .md locales cargados solo bajo demanda donde tú lo consideres mejor, para que el contexto base de cada turno sea lo más ligero posible y JAMÁS IGNORES, PASES POR ALTO u OLVIDES UNA REGLA QUE DEBES SEGUIR.
 
 ######### PROMPT PARA VERIFICAR RAMAS SI SIGUEN VALIDAS
 
