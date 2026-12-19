@@ -1,13 +1,16 @@
 ######### Tabla comparativa final (completa con mediciones de VRAM/RAM)
 
--c	    Modelo / Config                       VRAM dedicada / Excedida en RAM	Velocidad real en agente (Prompt / Gen)
-65536	Qwen3.8 64K (8 / 8)	                  15.165 GB / +1.627 GB en RAM	    293.1 t/s prompt (266.1–340.8) / 31.5 t/s gen (20.5–44.4 t/s)
-73728	Qwen3.8 72K (8 / 4)	                  15.157 GB / +1.432 GB en RAM	    306.8 t/s prompt (256.1–363.3) / 25.9 t/s gen (17.9–41.9 t/s)
-73728	Qwen3.8 72K (8 / 8)	                  15.147 GB / +2.005 GB en RAM	    1121.6 t/s prompt (571.8–1222.5) / 39.3 t/s gen (29.4–53.7 t/s)
-73728	Qwen3.8 72K (8 / 8) + -fit off        15.229 GB / +1.069 GB en RAM	    1134.8 t/s prompt (536.5–1308.6) / 62.6 t/s gen (45.0–85.6 t/s)
-73728	Inkling-2-Mini 72K (8 / 8) + -fit off 14.779 GB / +0.607 GB en RAM	    1039.2 t/s prompt (404.9–1550.3) / 73.4 t/s gen (69.9–81.5 t/s)
-81920	Qwen3.8 80K (8 / 8)	                  15.199 GB / +2.313 GB en RAM	    288.2 t/s prompt / 29.0 t/s gen (21.8–39.8 t/s)
-90112	Qwen3.8 88K (8 / 8)	                  15.161 GB / +2.712 GB en RAM	    348 t/s prompt / 14.2–17.9 t/s gen
+-c      Modelo / Config                               VRAM dedicada / Excedida en RAM  Velocidad real en agente (Prompt / Gen)
+65536   Qwen3.8 64K (8 / 8)                           15.165 GB / +1.627 GB en RAM     293.1 t/s prompt (266.1–340.8) / 31.5 t/s gen (20.5–44.4 t/s)
+73728   Qwen3.8 72K (8 / 4)                           15.157 GB / +1.432 GB en RAM     306.8 t/s prompt (256.1–363.3) / 25.9 t/s gen (17.9–41.9 t/s)
+73728   Qwen3.8 72K (8 / 8)                           15.147 GB / +2.005 GB en RAM     1121.6 t/s prompt (571.8–1222.5) / 39.3 t/s gen (29.4–53.7 t/s)
+73728   Qwen3.8 72K (8 / 8) + -fit off                15.229 GB / +1.069 GB en RAM     1134.8 t/s prompt (536.5–1308.6) / 62.6 t/s gen (45.0–85.6 t/s)
+73728   Inkling-2-Mini 72K (8 / 8) + -fit off         14.779 GB / +0.607 GB en RAM     1039.2 t/s prompt (404.9–1550.3) / 73.4 t/s gen (69.9–81.5 t/s)
+73728   Muse-Glimmer-1.5-30B 72K (8 / 8) + -fit off   13.510 GB / +0.922 GB en RAM     1398.2 t/s prompt (909.9–1443.3) / 36.8 t/s gen (36.5–38.1 t/s)
+81920   Qwen3.8 80K (8 / 8)                           15.199 GB / +2.313 GB en RAM     288.2 t/s prompt / 29.0 t/s gen (21.8–39.8 t/s)
+90112   Qwen3.8 88K (8 / 8)                           15.161 GB / +2.712 GB en RAM     348 t/s prompt / 14.2–17.9 t/s gen
+131072  Muse-Glimmer-1.5-30B 128K (8 / 8) + -fit off  13.940 GB / +0.973 GB en RAM     1392.4 t/s prompt (893.1–1438.9) / 36.7 t/s gen (36.5–37.8 t/s)
+
 
 ######### Reinicia proxy en powershell
 
@@ -29,7 +32,7 @@ $limite = (Get-Date).AddDays(-30).ToString("yyyy-MM-dd"); (Invoke-RestMethod "ht
 
 $dir = "C:\Julio\Desarrollo"
 $lines = [IO.File]::ReadAllLines("$dir\proxy.log")
-$parts = 7
+$parts = 3
 $chunkSize = [math]::Ceiling($lines.Count / $parts)
 
 for ($i = 0; $i -lt $parts; $i++) {
@@ -100,16 +103,10 @@ Como arquitecto Vulkan, haz una auditoría exhaustiva y profunda leyendo el 100%
 
 ######### PROMPT ejemplo de crear fix de los bloques
 
-Verifica este hallazgo en el código y procede según nuestras políticas: si es válido, prepara y registra la rama sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
-
-######### PROMPT ejemplo de crear fix de los bloques
-
 Verifica estos hallazgos en el código y procede según nuestras políticas: si son válidos, prepara y registra una rama por cada uno sin crear PR ni publicar en el chat; si es un falso positivo, descártalo, no crees nada y regístralo como tal.
 
-######### PROMPT MEASUREMENTS
+######### PROMPT RESOLVER PR CON F#
 
-Actualizar, Resolver los PR
+PR 925 y 1033
 
-- Hay PR con conflictos resuelvelos
-- Hay PR contestados con requests a revisar, esta en el ultimo comentario lo que se tiene que resolver, recuerda que tu tienes la decision de todo, contesta y arregla, hay un boton de resolver codigo si lo resuelves presionalo debe existir una forma de hacerlo para que eso quede resuelto
-- Tu decide que hacer
+• Revisar, arreglar y resolver los comentarios F# de los PR anteriormente mencionados que fueron publicados recientemente. Algunos tienen un botón de "Resolve conversation" apuntando al código; investiga la API para saber cómo presionar ese botón y así, cuando el F# haya sido arreglado, también se marque como resuelto.

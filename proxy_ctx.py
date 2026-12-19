@@ -10,10 +10,10 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TARGET = "http://127.0.0.1:1235"
-MAX_PROMPT_TOKENS = 69000   # Dispara limpieza antes de tocar los 73,728 de la 9070 XT
-KEEP_TARGET_TOKENS = 45000  # Conserva tus instructiones completas + historial reciente con amplio margen
-MAX_GEN_TOKENS = 22528      # Evita bucles gigantes de escritura que llenen los 73,728 tokens
-FAST_SKIP_CHARS = 185000    # Debajo de 185k chars (~51k tok reales) evita llamadas HTTP previas de tokenizado
+MAX_PROMPT_TOKENS = 106000  # Dispara limpieza antes de tocar los 131,072 de la 9070 XT
+KEEP_TARGET_TOKENS = 75000  # Conserva tus instructiones completas + historial reciente con amplio margen
+MAX_GEN_TOKENS = 22528      # Evita bucles gigantes de escritura que llenen los 131,072 tokens
+FAST_SKIP_CHARS = 315000    # Debajo de 315k chars (~87.5k tok reales) evita llamadas HTTP previas de tokenizado
 PROGRESS_FILENAME = "progreso.md"  # Nombre del archivo de progreso en el workspace activo
 
 PROXY_PORT = 1234           # Puerto local donde escucha el proxy (127.0.0.1:PROXY_PORT)
@@ -32,8 +32,8 @@ MAX_THINK_ALERT = 12000     # Caracteres de pensamiento sin salida antes de lanz
 STUTTER_MIN_OUT_CHARS = 1200 # Caracteres minimos de salida antes de revisar bucle de texto
 STUTTER_REPEAT_THRESH = 4  # Repeticiones exactas de la misma linea/oracion para cortar el stream
 CHARS_PER_TOKEN = 3.6       # Factor aproximado de conversion de caracteres a tokens
-FAST_TEMP = 0.15            # Temperatura en modo #fast
-FAST_TOP_P = 0.8            # Top-p en modo #fast
+FAST_TEMP = 0.4            # Temperatura en modo #fast
+FAST_TOP_P = 0.85            # Top-p en modo #fast
 FAST_PRES_PENALTY = 0.0     # Presence penalty en modo #fast
 FAST_MAX_TOKENS = 4096      # Maximo de tokens generados en modo #fast
 
@@ -315,7 +315,7 @@ def read_active_progress(prog_path: str, max_chars: int = MAX_PROGRESS_CHARS) ->
 
 
 # Comandos rapidos de razonamiento al vuelo:
-#   #fast / #fast-<otro>              -> Apaga <think> (0 tokens) y aplica temp=0.15, top_p=0.8, max_tokens=4096
+#   #fast / #fast-<otro>              -> Esfuerzo minimo (low) y aplica temp=0.4, top_p=0.85, max_tokens=4096
 #   #fast-none/low/medium/high/xhigh   -> Delega esfuerzo nativo a llama-server (reasoning_effort)
 #   #fast-N (ej. #fast-200)            -> Limita <think> a N tokens con temp=0.35, top_p=0.9, max_tokens=8192
 EFFORT_LEVELS = {"none", "low", "medium", "high", "xhigh"}
@@ -350,7 +350,7 @@ def apply_thinking_switch(messages: list) -> tuple:
             arg = (m_fast.group(1) or "").lower()
             if arg.isdigit(): STATE["fast_effort"] = None; STATE["fast_budget"] = int(arg)
             elif arg in EFFORT_LEVELS: STATE["fast_effort"] = arg; STATE["fast_budget"] = None
-            else: STATE["fast_effort"] = "none"; STATE["fast_budget"] = 0
+            else: STATE["fast_effort"] = "low"; STATE["fast_budget"] = 0
         elif last_role != "tool":
             STATE["fast_mode"] = False
             STATE["fast_budget"] = None; STATE["fast_effort"] = None
@@ -801,13 +801,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     ctk["enable_thinking"] = think_on
                     body["chat_template_kwargs"] = ctk
                     if fast_budget == 0:
-                        body["thinking_budget_tokens"] = 0
-                        body["reasoning_effort"] = "none"
+                        body["reasoning_effort"] = "low"
                         body["temperature"] = FAST_TEMP
                         body["top_p"] = FAST_TOP_P
                         body["presence_penalty"] = FAST_PRES_PENALTY
                         body["max_tokens"] = FAST_MAX_TOKENS
-                        think_tag = "FAST-0"
+                        think_tag = "FAST-LOW"
                     elif fast_effort in EFFORT_LEVELS:
                         body["reasoning_effort"] = fast_effort
                         cur_max = body.get("max_tokens")
