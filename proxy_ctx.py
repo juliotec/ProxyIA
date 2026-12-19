@@ -437,6 +437,10 @@ def inspect_incoming(messages: list, tools: list = None, req_params: dict = None
     runtime_hints = []
     block_tools = False
     with STATE_LOCK:
+        is_new_user_order = bool(user_digest and user_digest != STATE.get("last_user_hash", "") and last_role != "tool")
+        if is_new_user_order:
+            STATE["force_break_loop"] = False
+            STATE["warn_loop"] = False
         if STATE.pop("force_break_loop", False):
             runtime_hints.append("[AVISO CRITICO DEL PROXY: Repetiste exactamente la misma llamada 3 veces consecutivas. PROHIBIDO repetirla: usa la informacion que ya tienes en pantalla y responde o avanza al siguiente paso ahora. NO escribas bloques <tool_call>, <function=...> ni XML de funciones: las herramientas estan deshabilitadas en este turno. Responde con texto plano unicamente, sin llamadas a funciones.]")
             block_tools = True
